@@ -1,5 +1,5 @@
 use std::io::{Seek, SeekFrom, Write};
-use anyhow::Result;
+use anyhow::{bail, Result};
 use byteorder::{WriteBytesExt, BE, LE};
 
 pub struct BinaryWriter<W: Write + Seek>
@@ -141,6 +141,26 @@ pub fn WriteUtf8String(&mut self, Value: &str) -> Result<()>
     let Bytes = Value.as_bytes();
     self.WriteU32(Bytes.len() as u32)?;
     self.WriteBytes(Bytes)
+}
+
+pub fn WriteFixedSizeString(&mut self, Value: &str, FixedSize: usize) -> Result<()>
+{
+    let Bytes = Value.as_bytes();
+    if Bytes.len() > FixedSize
+    {
+        bail!("String length ({}) exceeds fixed buffer size ({})", Bytes.len(), FixedSize);
+    }
+
+    self.WriteBytes(Bytes)?;
+
+    let Padding = FixedSize - Bytes.len();
+    if Padding > 0
+    {
+        let Zeros = vec![0u8; Padding];
+        self.WriteBytes(&Zeros)?;
+    }
+
+    Ok(())
 }
 
 pub fn WriteArray<T, F>(&mut self, Slice: &[T], mut WriteElem: F) -> Result<()>

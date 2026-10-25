@@ -143,6 +143,17 @@ pub fn ReadUtf8String(&mut self) -> Result<String>
     Ok(String::from_utf8(Chars)?)
 }
 
+pub fn ReadFixedSizeString(&mut self, FixedSize: usize) -> Result<String>
+{
+    let mut Chars = self.ReadBytes(FixedSize)?;
+    if let Some(pos) = Chars.iter().position(|&b| b == 0)
+    {
+        Chars.truncate(pos);
+    }
+
+    Ok(String::from_utf8(Chars)?)
+}
+
 pub fn ReadArray<T, F>(&mut self, Count: usize, mut ReadElem: F) -> Result<Vec<T>>
 where
     F: FnMut(&mut Self) -> Result<T>,
@@ -158,7 +169,7 @@ where
     Ok(Array)
 }
 
-pub fn ReadTArray<T, F>(&mut self, ReadElem: F) -> Result<Vec<T>>
+pub fn ReadLengthPrefixedArray<T, F>(&mut self, ReadElem: F) -> Result<Vec<T>>
 where
     F: FnMut(&mut Self) -> Result<T>,
 {

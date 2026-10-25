@@ -1,0 +1,131 @@
+use std::cell::RefCell;
+use std::io::Write;
+use anyhow::{Context, Result, bail};
+use flate2::{Compression as ZlibCompression, Decompress as ZlibDecompressor, FlushDecompress};
+use flate2::write::ZlibEncoder;
+use oozextract::Extractor as OozExtractor;
+use zstd::stream::Encoder as ZstdEncoder;
+
+thread_local!
+{
+    static OOZ_EXTRACTOR: RefCell<OozExtractor> = RefCell::new(OozExtractor::new());
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CompressionMethod
+{
+    Zlib,
+    Zstd,
+    LZ4,
+    Oodle,
+}
+
+impl CompressionMethod
+{
+
+pub fn FromString(MethodName: &str) -> Result<CompressionMethod>
+{
+    match MethodName.to_ascii_uppercase().as_str()
+    {
+        "ZLIB" => Ok(CompressionMethod::Zlib),
+        "ZSTD" => Ok(CompressionMethod::Zstd),
+        "LZ4" => Ok(CompressionMethod::LZ4),
+        "OODLE" => Ok(CompressionMethod::Oodle),
+        _ => bail!("Unknown compression method: '{}'", MethodName),
+    }
+}
+
+pub fn ToString(&self) -> &'static str
+{
+    match self
+    {
+        CompressionMethod::Zlib => "Zlib",
+        CompressionMethod::Zstd => "Zstd",
+        CompressionMethod::LZ4 => "LZ4",
+        CompressionMethod::Oodle => "Oodle",
+    }
+}
+
+pub fn Compress<W: Write>(&self, Input: &[u8], mut Output: W) -> Result<()>
+{
+    match self
+    {
+        CompressionMethod::Zlib =>
+        {
+            let mut Encoder = ZlibEncoder::new(Output, ZlibCompression::best());
+            Encoder.write_all(Input)?;
+            Encoder.finish()?;
+        }
+        CompressionMethod::Zstd =>
+        {
+            let mut Encoder = ZstdEncoder::new(Output, 0)?;
+            Encoder.write_all(Input)?;
+            Encoder.finish()?;
+        }
+        CompressionMethod::LZ4 =>
+        {
+            let Buf = lz4_flex::block::compress(Input);
+            Output.write_all(&Buf)?;
+        }
+        CompressionMethod::Oodle =>
+        {
+            bail!("Oodle compression is currently not supported");
+        }
+    }
+
+    Ok(())
+}
+
+pub fn Decompress(&self, Input: &[u8], Output: &mut [u8]) -> Result<()>
+{
+    match self
+    {
+        CompressionMethod::Zlib =>
+        {
+            let mut Decompressor = ZlibDecompressor::new(true);
+            Decompressor.decompress(Input, Output, FlushDecompress::Finish)?;
+
+            if Decompressor.total_out() != Output.len() as u64
+            {
+                bail!("Zlib decompression failed: expected {} bytes but got {}",
+                    Output.len(), Decompressor.total_out());
+            }
+        }
+        CompressionMethod::Zstd =>
+        {
+            let DecompressedSize = zstd::bulk::decompress_to_buffer(Input, Output)?;
+
+            if DecompressedSize != Output.len()
+            {
+                bail!("Zstd decompression failed: expected {} bytes but got {}",
+                    Output.len(), DecompressedSize);
+            }
+        }
+        CompressionMethod::LZ4 =>
+        {
+            let DecompressedSize = lz4_flex::block::decompress_into(Input, Output)?;
+
+            if DecompressedSize != Output.len()
+            {
+                bail!("LZ4 decompression failed: expected {} bytes but got {}",
+                    Output.len(), DecompressedSize);
+            }
+        }
+        CompressionMethod::Oodle =>
+        {
+            let DecompressedSize = OOZ_EXTRACTOR
+                .with_borrow_mut(|extractor| extractor.read_from_slice(Input, Output))
+                .context("Oodle decompression failed")?;
+
+            if DecompressedSize != Output.len()
+            {
+                bail!("Oodle decompression failed: expected {} bytes but got {}",
+                    Output.len(), DecompressedSize);
+            }
+        }
+    }
+
+    Ok(())
+}
+
+} // impl CompressionMethod
