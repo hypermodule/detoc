@@ -11,3 +11,5 @@ flate2.workspace = true
 oozextract.workspace = true
 zstd.workspace = true
 lz4_flex.workspace = true
+aes.workspace = true
+hex.workspace = true

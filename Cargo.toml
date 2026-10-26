@@ -19,3 +19,5 @@ flate2 = { version = "1.1.5" }
 oozextract = "0.5.5"
 zstd = "0.14.3"
 lz4_flex = "0.14.0"
+aes = "0.9.3"
+hex = "0.4.3"
