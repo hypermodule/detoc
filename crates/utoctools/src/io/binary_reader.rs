@@ -6,6 +6,7 @@ use byteorder::{ReadBytesExt, BE, LE};
 pub struct BinaryReader<R: Read + Seek>
 {
     Stream: R,
+    Position: u64,
     Length: u64,
 }
 
@@ -14,81 +15,115 @@ impl<R: Read + Seek> BinaryReader<R>
 
 pub fn New(mut Stream: R) -> Result<Self>
 {
-    let CurrentPos = Stream.stream_position()?;
+    let Position = Stream.stream_position()?;
     let Length = Stream.seek(SeekFrom::End(0))?;
-    Stream.seek(SeekFrom::Start(CurrentPos))?;
+    Stream.seek(SeekFrom::Start(Position))?;
 
-    Ok(Self { Stream, Length })
+    Ok(Self { Stream, Position, Length })
 }
 
-pub fn Position(&mut self) -> Result<u64>
+pub fn Position(&self) -> u64
 {
-    Ok(self.Stream.stream_position()?)
+    self.Position
 }
 
-pub fn Seek(&mut self, Position: SeekFrom) -> Result<u64>
+pub fn Seek(&mut self, SeekPos: SeekFrom) -> Result<u64>
 {
-    Ok(self.Stream.seek(Position)?)
+    self.Position = self.Stream.seek(SeekPos)?;
+    Ok(self.Position)
 }
 
 pub fn ReadU8(&mut self) -> Result<u8>
 {
-    Ok(self.Stream.read_u8()?)
+    self.EnsureRemainingBytes(1)?;
+    let Value = self.Stream.read_u8()?;
+    self.Position += 1;
+    Ok(Value)
 }
 
 pub fn ReadU16(&mut self) -> Result<u16>
 {
-    Ok(self.Stream.read_u16::<LE>()?)
+    self.EnsureRemainingBytes(2)?;
+    let Value = self.Stream.read_u16::<LE>()?;
+    self.Position += 2;
+    Ok(Value)
 }
 
 pub fn ReadU16BE(&mut self) -> Result<u16>
 {
-    Ok(self.Stream.read_u16::<BE>()?)
+    self.EnsureRemainingBytes(2)?;
+    let Value = self.Stream.read_u16::<BE>()?;
+    self.Position += 2;
+    Ok(Value)
 }
 
 pub fn ReadU32(&mut self) -> Result<u32>
 {
-    Ok(self.Stream.read_u32::<LE>()?)
+    self.EnsureRemainingBytes(4)?;
+    let Value = self.Stream.read_u32::<LE>()?;
+    self.Position += 4;
+    Ok(Value)
 }
 
 pub fn ReadU64(&mut self) -> Result<u64>
 {
-    Ok(self.Stream.read_u64::<LE>()?)
+    self.EnsureRemainingBytes(8)?;
+    let Value = self.Stream.read_u64::<LE>()?;
+    self.Position += 8;
+    Ok(Value)
 }
 
 pub fn ReadI8(&mut self) -> Result<i8>
 {
-    Ok(self.Stream.read_i8()?)
+    self.EnsureRemainingBytes(1)?;
+    let Value = self.Stream.read_i8()?;
+    self.Position += 1;
+    Ok(Value)
 }
 
 pub fn ReadI16(&mut self) -> Result<i16>
 {
-    Ok(self.Stream.read_i16::<LE>()?)
+    self.EnsureRemainingBytes(2)?;
+    let Value = self.Stream.read_i16::<LE>()?;
+    self.Position += 2;
+    Ok(Value)
 }
 
 pub fn ReadI32(&mut self) -> Result<i32>
 {
-    Ok(self.Stream.read_i32::<LE>()?)
+    self.EnsureRemainingBytes(4)?;
+    let Value = self.Stream.read_i32::<LE>()?;
+    self.Position += 4;
+    Ok(Value)
 }
 
 pub fn ReadI64(&mut self) -> Result<i64>
 {
-    Ok(self.Stream.read_i64::<LE>()?)
+    self.EnsureRemainingBytes(8)?;
+    let Value = self.Stream.read_i64::<LE>()?;
+    self.Position += 8;
+    Ok(Value)
 }
 
 pub fn ReadF32(&mut self) -> Result<f32>
 {
-    Ok(self.Stream.read_f32::<LE>()?)
+    self.EnsureRemainingBytes(4)?;
+    let Value = self.Stream.read_f32::<LE>()?;
+    self.Position += 4;
+    Ok(Value)
 }
 
 pub fn ReadF64(&mut self) -> Result<f64>
 {
-    Ok(self.Stream.read_f64::<LE>()?)
+    self.EnsureRemainingBytes(8)?;
+    let Value = self.Stream.read_f64::<LE>()?;
+    self.Position += 8;
+    Ok(Value)
 }
 
 pub fn ReadBoolean32(&mut self) -> Result<bool>
 {
-    Ok(self.Stream.read_u32::<LE>()? != 0)
+    Ok(self.ReadU32()? != 0)
 }
 
 pub fn ReadBytes(&mut self, Count: usize) -> Result<Vec<u8>>
@@ -96,6 +131,7 @@ pub fn ReadBytes(&mut self, Count: usize) -> Result<Vec<u8>>
     self.EnsureRemainingBytes(Count)?;
     let mut Buffer = vec![0u8; Count];
     self.Stream.read_exact(&mut Buffer)?;
+    self.Position += Count as u64;
     Ok(Buffer)
 }
 
@@ -104,6 +140,7 @@ pub fn ReadFixedBytes<const N: usize>(&mut self) -> Result<[u8; N]>
     self.EnsureRemainingBytes(N)?;
     let mut Buffer = [0u8; N];
     self.Stream.read_exact(&mut Buffer)?;
+    self.Position += N as u64;
     Ok(Buffer)
 }
 
@@ -130,6 +167,7 @@ pub fn ReadFString(&mut self) -> Result<String>
             self.EnsureRemainingBytes(CharCount * 2 + 2)?;
             let mut WideChars = vec![0u16; CharCount];
             self.Stream.read_u16_into::<LE>(&mut WideChars)?;
+            self.Position += (CharCount * 2) as u64;
             self.ReadU16()?; // Skip null terminator
             Ok(String::from_utf16(&WideChars)?)
         }
@@ -177,10 +215,9 @@ where
     self.ReadArray(Count, ReadElem)
 }
 
-fn EnsureRemainingBytes(&mut self, Count: usize) -> Result<()>
+fn EnsureRemainingBytes(&self, Count: usize) -> Result<()>
 {
-    let CurrentPos = self.Stream.stream_position()?;
-    let Remaining = self.Length.saturating_sub(CurrentPos);
+    let Remaining = self.Length.saturating_sub(self.Position);
 
     if Count as u64 > Remaining
     {
