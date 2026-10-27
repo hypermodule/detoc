@@ -1,7 +1,7 @@
-pub mod binary_reader;
-pub mod binary_writer;
-pub mod compression;
-pub mod decryption;
+mod binary_reader;
+mod binary_writer;
+mod compression;
+mod decryption;
 
 pub use binary_reader::BinaryReader;
 pub use binary_writer::BinaryWriter;

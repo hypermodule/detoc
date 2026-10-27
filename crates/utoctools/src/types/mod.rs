@@ -1,4 +1,5 @@
-pub mod version;
-pub mod identifiers;
+mod version;
+mod identifiers;
 
 pub use identifiers::FGuid;
+pub use version::*; // TODO: Narrow this down
