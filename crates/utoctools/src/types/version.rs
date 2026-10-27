@@ -1,0 +1,192 @@
+use std::io::{Read, Seek, Write};
+use anyhow::{bail, Result};
+use crate::io::{BinaryReader, BinaryWriter};
+use crate::types::FGuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EngineVersion
+{
+    UE5_0,
+    UE5_1,
+    UE5_2,
+    UE5_3,
+    UE5_4,
+    UE5_5,
+    UE5_6,
+    UE5_7,
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EIoStoreTocVersion
+{
+    Invalid = 0,
+    PerfectHashWithOverflow = 5,
+    OnDemandMetaData = 6,
+    RemovedOnDemandMetaData = 7,
+    ReplaceIoChunkHashWithIoHash = 8,
+}
+
+impl EIoStoreTocVersion
+{
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    match Ar.ReadU8()?
+    {
+        0 => Ok(EIoStoreTocVersion::Invalid),
+        5 => Ok(EIoStoreTocVersion::PerfectHashWithOverflow),
+        6 => Ok(EIoStoreTocVersion::OnDemandMetaData),
+        7 => Ok(EIoStoreTocVersion::RemovedOnDemandMetaData),
+        8 => Ok(EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash),
+        Unknown => bail!("Unsupported EIoStoreTocVersion: {Unknown}"),
+    }
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteU8(*self as u8)
+}
+
+} // impl EIoStoreTocVersion
+
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EIoContainerHeaderVersion
+{
+    LocalizedPackages = 1,
+    OptionalSegmentPackages = 2,
+    NoExportInfo = 3,
+    SoftPackageReferences = 4,
+    SoftPackageReferencesOffset = 5,
+}
+
+impl EIoContainerHeaderVersion
+{
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    match Ar.ReadI32()?
+    {
+        1 => Ok(EIoContainerHeaderVersion::LocalizedPackages),
+        2 => Ok(EIoContainerHeaderVersion::OptionalSegmentPackages),
+        3 => Ok(EIoContainerHeaderVersion::NoExportInfo),
+        4 => Ok(EIoContainerHeaderVersion::SoftPackageReferences),
+        5 => Ok(EIoContainerHeaderVersion::SoftPackageReferencesOffset),
+        Unknown => bail!("Unsupported EIoContainerHeaderVersion: {Unknown}"),
+    }
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteI32(*self as i32)
+}
+
+} // impl EIoContainerHeaderVersion
+
+#[repr(u32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EZenPackageVersion
+{
+    Initial,
+    DataResourceTable,
+    ImportedPackageNames,
+    ExportDependencies,
+}
+
+#[derive(Debug)]
+pub struct FPackageFileVersion
+{
+    pub FileVersionUE4: i32,
+    pub FileVersionUE5: i32,
+}
+
+impl FPackageFileVersion
+{
+
+pub fn New(FileVersionUE5: EUnrealEngineObjectUE5Version) -> Self
+{
+    Self
+    {
+        FileVersionUE4: EUnrealEngineObjectUE4Version::CorrectLicenseeFlag as i32,
+        FileVersionUE5: FileVersionUE5 as i32,
+    }
+}
+    
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let FileVersionUE4 = Ar.ReadI32()?;
+    let FileVersionUE5 = Ar.ReadI32()?;
+
+    Ok(Self { FileVersionUE4, FileVersionUE5 })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteI32(self.FileVersionUE4)?;
+    Ar.WriteI32(self.FileVersionUE5)?;
+
+    Ok(())
+}
+
+} // impl FPackageFileVersion
+
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EUnrealEngineObjectUE5Version
+{
+    InitialVersion = 1000,
+    NamesReferencedFromExportData = 1001,
+    PayloadTOC = 1002,
+    OptionalResources = 1003,
+    LargeWorldCoordinates = 1004,
+    RemoveObjectExportPackageGUID = 1005,
+    TrackObjectExportIsInherited = 1006,
+    FSoftObjectPathRemoveAssetPathNames = 1007,
+    AddSoftObjectPathList = 1008,
+    DataResources = 1009,
+    ScriptSerializationOffset = 1010,
+    PropertyTagExtensionAndOverridableSerialization = 1011,
+    PropertyTagCompleteTypeName = 1012,
+    AssetRegistryPackageBuildDependencies = 1013,
+    MetadataSerializationOffset = 1014,
+    VerseCells = 1015,
+    PackageSavedHash = 1016,
+    OsSubObjectShadowSerialization = 1017,
+    ImportTypeHierarchies = 1018,
+}
+
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EUnrealEngineObjectUE4Version
+{
+    CorrectLicenseeFlag = 522,
+}
+
+
+pub struct FCustomVersion
+{
+    pub Key: FGuid,
+    pub Version: i32,
+}
+
+impl FCustomVersion
+{
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let Key = FGuid::Read(Ar)?;
+    let Version = Ar.ReadI32()?;
+
+    Ok(Self { Key, Version })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    self.Key.Write(Ar)?;
+    Ar.WriteI32(self.Version)?;
+
+    Ok(())
+}
+
+} // impl FCustomVersion
