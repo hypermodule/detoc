@@ -3,6 +3,12 @@ use anyhow::{bail, Result};
 use crate::io::{BinaryReader, BinaryWriter};
 use crate::types::FGuid;
 
+/*
+================
+EngineVersion
+================
+*/
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EngineVersion
 {
@@ -15,6 +21,12 @@ pub enum EngineVersion
     UE5_6,
     UE5_7,
 }
+
+/*
+================
+EIoStoreTocVersion
+================
+*/
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,6 +62,12 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 
 } // impl EIoStoreTocVersion
 
+/*
+================
+EIoContainerHeaderVersion
+================
+*/
+
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EIoContainerHeaderVersion
@@ -84,6 +102,12 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 
 } // impl EIoContainerHeaderVersion
 
+/*
+================
+EZenPackageVersion
+================
+*/
+
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EZenPackageVersion
@@ -93,6 +117,12 @@ pub enum EZenPackageVersion
     ImportedPackageNames,
     ExportDependencies,
 }
+
+/*
+================
+FPackageFileVersion
+================
+*/
 
 #[derive(Debug)]
 pub struct FPackageFileVersion
@@ -131,6 +161,12 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 
 } // impl FPackageFileVersion
 
+/*
+================
+EUnrealEngineObjectUE5Version
+================
+*/
+
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EUnrealEngineObjectUE5Version
@@ -156,6 +192,12 @@ pub enum EUnrealEngineObjectUE5Version
     ImportTypeHierarchies = 1018,
 }
 
+/*
+================
+EUnrealEngineObjectUE4Version
+================
+*/
+
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EUnrealEngineObjectUE4Version
@@ -163,6 +205,11 @@ pub enum EUnrealEngineObjectUE4Version
     CorrectLicenseeFlag = 522,
 }
 
+/*
+================
+FCustomVersion
+================
+*/
 
 pub struct FCustomVersion
 {

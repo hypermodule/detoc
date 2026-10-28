@@ -1,8 +1,16 @@
+use std::fmt::{Debug, Formatter};
 use std::io::{Read, Seek, Write};
-use anyhow::Result;
+use anyhow::{bail, Result};
+use hex::ToHex;
 use crate::io::{BinaryReader, BinaryWriter};
 
-#[derive(Debug)]
+/*
+================
+FGuid
+================
+*/
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FGuid
 {
     A: u32,
@@ -35,3 +43,294 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 }
 
 } // impl FGuid
+
+/*
+================
+FSHAHash
+================
+*/
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FSHAHash([u8; 20]);
+
+impl FSHAHash
+{
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let Hash = Ar.ReadFixedBytes::<20>()?;
+    Ok(Self(Hash))
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteBytes(&self.0)?;
+    Ok(())
+}
+
+} // impl FSHAHash
+
+impl Debug for FSHAHash
+{
+
+fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
+{
+    write!(f, "FSHAHash[{}]", self.0.encode_hex::<String>())
+}
+
+} // impl Debug for FSHAHash
+
+/*
+================
+FIoChunkHash
+================
+*/
+
+pub struct FIoChunkHash([u8; 32]);
+
+impl FIoChunkHash
+{
+
+pub fn FromBlake3(Hash: &[u8; 32]) -> Self
+{
+    let mut Data = [0; 32];
+    Data[0..20].copy_from_slice(Hash);
+    Self(Data)
+}
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let ChunkHash = Ar.ReadFixedBytes::<32>()?;
+    Ok(Self(ChunkHash))
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteBytes(&self.0)?;
+    Ok(())
+}
+
+} // impl FIoChunkHash
+
+impl Debug for FIoChunkHash
+{
+
+fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
+{
+    write!(f, "FIoChunkHash[{}]", self.0.encode_hex::<String>())
+}
+
+} // impl Debug for FIoChunkHash
+
+/*
+================
+FPackageId
+================
+*/
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FPackageId(u64);
+
+impl FPackageId
+{
+
+pub fn FromName(Name: &str) -> Self
+{
+    Self(CityHash64(Name))
+}
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let PackageId = Ar.ReadU64()?;
+    Ok(Self(PackageId))
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteU64(self.0)?;
+    Ok(())
+}
+
+} // impl FPackageId
+
+/*
+================
+FIoContainerId
+================
+*/
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FIoContainerId(u64);
+
+impl FIoContainerId
+{
+
+pub fn FromName(Name: &str) -> Self
+{
+    Self(CityHash64(Name))
+}
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let IoContainerId = Ar.ReadU64()?;
+    Ok(Self(IoContainerId))
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteU64(self.0)?;
+    Ok(())
+}
+
+} // impl FIoContainerId
+
+/*
+================
+FIoChunkId
+================
+*/
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FIoChunkId
+{
+    Id: [u8; 12],
+}
+
+impl FIoChunkId
+{
+
+pub fn Create(ChunkId: u64, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
+{
+    let mut Id = [0u8; 12];
+    Id[0..8].copy_from_slice(&u64::to_le_bytes(ChunkId));
+    Id[8..10].copy_from_slice(&u16::to_le_bytes(ChunkIndex));
+    Id[11] = ChunkType as u8;
+    Self { Id }
+}
+
+pub fn ChunkId(&self) -> u64
+{
+    let mut ChunkIdBytes = [0u8; 8];
+    ChunkIdBytes.copy_from_slice(&self.Id[0..8]);
+    u64::from_le_bytes(ChunkIdBytes)
+}
+
+pub fn ChunkType(&self) -> EIoChunkType
+{
+    // Safe to unwrap because construction ensures that self.Id[11] is valid
+    EIoChunkType::FromU8(self.Id[11]).unwrap()
+}
+
+pub fn PackageId(&self) -> FPackageId
+{
+    let mut Bytes = [0u8; 8];
+    Bytes.copy_from_slice(&self.Id[0..8]);
+    FPackageId(u64::from_le_bytes(Bytes))
+}
+
+pub fn FromPackageId(PackageId: FPackageId, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
+{
+    Self::Create(PackageId.0, ChunkIndex, ChunkType)
+}
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let Id = Ar.ReadFixedBytes::<12>()?;
+
+    // Verify that the chunk type is valid
+    EIoChunkType::FromU8(Id[11])?;
+
+    Ok(Self { Id })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteBytes(&self.Id)?;
+    Ok(())
+}
+
+} // impl FIoChunkId
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EIoChunkType
+{
+    Invalid = 0,
+    ExportBundleData = 1,
+    BulkData = 2,
+    OptionalBulkData = 3,
+    MemoryMappedBulkData = 4,
+    ScriptObjects = 5,
+    ContainerHeader = 6,
+    ExternalFile = 7,
+    ShaderCodeLibrary = 8,
+    ShaderCode = 9,
+    PackageStoreEntry = 10,
+    DerivedData = 11,
+    EditorDerivedData = 12,
+    PackageResource = 13,
+}
+
+impl EIoChunkType
+{
+
+pub fn FromU8(Value: u8) -> Result<Self>
+{
+    use EIoChunkType::*;
+
+    match Value
+    {
+        0 => Ok(Invalid),
+        1 => Ok(ExportBundleData),
+        2 => Ok(BulkData),
+        3 => Ok(OptionalBulkData),
+        4 => Ok(MemoryMappedBulkData),
+        5 => Ok(ScriptObjects),
+        6 => Ok(ContainerHeader),
+        7 => Ok(ExternalFile),
+        8 => Ok(ShaderCodeLibrary),
+        9 => Ok(ShaderCode),
+        10 => Ok(PackageStoreEntry),
+        11 => Ok(DerivedData),
+        12 => Ok(EditorDerivedData),
+        13 => Ok(PackageResource),
+        _ => bail!("Unsupported EIoChunkType value: {}", Value)
+    }
+}
+
+} // impl EIoChunkType
+
+/*
+================
+Hashing
+================
+*/
+
+fn CityHash64(Value: &str) -> u64
+{
+    const STACK_BUFFER_SIZE: usize = 512;
+
+    let Utf16Length = Value.len() * 2;
+
+    // Fast path (no heap allocation)
+    if Utf16Length <= STACK_BUFFER_SIZE && Value.is_ascii()
+    {
+        let mut Buffer = [0u8; STACK_BUFFER_SIZE];
+
+        for (Index, &Byte) in Value.as_bytes().iter().enumerate()
+        {
+            Buffer[Index * 2] = Byte.to_ascii_lowercase();
+        }
+
+        return cityhasher::hash(&Buffer[..Utf16Length]);
+    }
+
+    // General fallback
+    let Bytes: Vec<u8> = Value
+        .to_ascii_lowercase()
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+
+    cityhasher::hash(Bytes)
+}

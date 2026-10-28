@@ -13,3 +13,4 @@ zstd.workspace = true
 lz4_flex.workspace = true
 aes.workspace = true
 hex.workspace = true
+cityhasher.workspace = true
