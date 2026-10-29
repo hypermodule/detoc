@@ -94,7 +94,7 @@ impl FIoChunkHash
 pub fn FromBlake3(Hash: &[u8; 32]) -> Self
 {
     let mut Data = [0; 32];
-    Data[0..20].copy_from_slice(Hash);
+    Data[0..20].copy_from_slice(&Hash[0..20]);
     Self(Data)
 }
 

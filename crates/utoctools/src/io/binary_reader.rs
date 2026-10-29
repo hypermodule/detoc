@@ -163,11 +163,11 @@ pub fn ReadFString(&mut self) -> Result<String>
         }
         Ordering::Less =>
         {
-            let CharCount = (-Num - 1) as usize;
+            let CharCount = (Num.unsigned_abs() - 1) as usize;
             self.EnsureRemainingBytes(CharCount * 2 + 2)?;
             let mut WideChars = vec![0u16; CharCount];
             self.Stream.read_u16_into::<LE>(&mut WideChars)?;
-            self.Position += (CharCount * 2) as u64;
+            self.Position += (CharCount as u64) * 2;
             self.ReadU16()?; // Skip null terminator
             Ok(String::from_utf16(&WideChars)?)
         }
