@@ -118,19 +118,15 @@ pub fn WriteFString(&mut self, Value: &str) -> Result<()>
     {
         let CharCount = Value.len() as i32;
         self.WriteI32(CharCount + 1)?;
-        self.WriteBytes(Value.as_bytes())?;
-        self.WriteU8(0)?;
+        self.WriteUtf8String(Value)?;
+        self.WriteU8(0)?; // Null terminator
     }
     else
     {
-        let WideChars: Vec<u16> = Value.encode_utf16().collect();
-        let CharCount = WideChars.len() as i32;
+        let CharCount = Value.encode_utf16().count() as i32;
         self.WriteI32(-(CharCount + 1))?;
-        for WideChar in WideChars
-        {
-            self.WriteU16(WideChar)?;
-        }
-        self.WriteU16(0)?;
+        self.WriteUtf16String(Value)?;
+        self.WriteU16(0)?; // Null terminator
     }
 
     Ok(())
@@ -138,12 +134,20 @@ pub fn WriteFString(&mut self, Value: &str) -> Result<()>
 
 pub fn WriteUtf8String(&mut self, Value: &str) -> Result<()>
 {
-    let Bytes = Value.as_bytes();
-    self.WriteU32(Bytes.len() as u32)?;
-    self.WriteBytes(Bytes)
+    self.WriteBytes(Value.as_bytes())
 }
 
-pub fn WriteFixedSizeString(&mut self, Value: &str, FixedSize: usize) -> Result<()>
+pub fn WriteUtf16String(&mut self, Value: &str) -> Result<()>
+{
+    for WideChar in Value.encode_utf16()
+    {
+        self.WriteU16(WideChar)?;
+    }
+
+    Ok(())
+}
+
+pub fn WriteNullPaddedUtf8String(&mut self, Value: &str, FixedSize: usize) -> Result<()>
 {
     let Bytes = Value.as_bytes();
     if Bytes.len() > FixedSize
@@ -175,7 +179,7 @@ where
     Ok(())
 }
 
-pub fn WriteTArray<T, F>(&mut self, Slice: &[T], WriteElem: F) -> Result<()>
+pub fn WriteLengthPrefixedArray<T, F>(&mut self, Slice: &[T], WriteElem: F) -> Result<()>
 where
     F: FnMut(&mut Self, &T) -> Result<()>,
 {

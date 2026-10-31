@@ -1,6 +1,6 @@
 use std::fmt::{Debug, Formatter};
 use std::io::{Read, Seek, Write};
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use hex::ToHex;
 use crate::io::{BinaryReader, BinaryWriter};
 
@@ -136,7 +136,7 @@ impl FPackageId
 
 pub fn FromName(Name: &str) -> Self
 {
-    Self(CityHash64(Name))
+    Self(HashPackageName(Name))
 }
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
@@ -167,7 +167,7 @@ impl FIoContainerId
 
 pub fn FromName(Name: &str) -> Self
 {
-    Self(CityHash64(Name))
+    Self(HashPackageName(Name))
 }
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
@@ -255,20 +255,20 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum EIoChunkType
 {
-    Invalid = 0,
-    ExportBundleData = 1,
-    BulkData = 2,
-    OptionalBulkData = 3,
+    Invalid              = 0,
+    ExportBundleData     = 1,
+    BulkData             = 2,
+    OptionalBulkData     = 3,
     MemoryMappedBulkData = 4,
-    ScriptObjects = 5,
-    ContainerHeader = 6,
-    ExternalFile = 7,
-    ShaderCodeLibrary = 8,
-    ShaderCode = 9,
-    PackageStoreEntry = 10,
-    DerivedData = 11,
-    EditorDerivedData = 12,
-    PackageResource = 13,
+    ScriptObjects        = 5,
+    ContainerHeader      = 6,
+    ExternalFile         = 7,
+    ShaderCodeLibrary    = 8,
+    ShaderCode           = 9,
+    PackageStoreEntry    = 10,
+    DerivedData          = 11,
+    EditorDerivedData    = 12,
+    PackageResource      = 13,
 }
 
 impl EIoChunkType
@@ -280,16 +280,16 @@ pub fn FromU8(Value: u8) -> Result<Self>
 
     match Value
     {
-        0 => Ok(Invalid),
-        1 => Ok(ExportBundleData),
-        2 => Ok(BulkData),
-        3 => Ok(OptionalBulkData),
-        4 => Ok(MemoryMappedBulkData),
-        5 => Ok(ScriptObjects),
-        6 => Ok(ContainerHeader),
-        7 => Ok(ExternalFile),
-        8 => Ok(ShaderCodeLibrary),
-        9 => Ok(ShaderCode),
+        0  => Ok(Invalid),
+        1  => Ok(ExportBundleData),
+        2  => Ok(BulkData),
+        3  => Ok(OptionalBulkData),
+        4  => Ok(MemoryMappedBulkData),
+        5  => Ok(ScriptObjects),
+        6  => Ok(ContainerHeader),
+        7  => Ok(ExternalFile),
+        8  => Ok(ShaderCodeLibrary),
+        9  => Ok(ShaderCode),
         10 => Ok(PackageStoreEntry),
         11 => Ok(DerivedData),
         12 => Ok(EditorDerivedData),
@@ -306,31 +306,73 @@ Hashing
 ================
 */
 
-fn CityHash64(Value: &str) -> u64
+fn HashPackageName(Value: &str) -> u64
 {
-    const STACK_BUFFER_SIZE: usize = 512;
+    const StackBufferSize: usize = 512;
 
     let Utf16Length = Value.len() * 2;
 
     // Fast path (no heap allocation)
-    if Utf16Length <= STACK_BUFFER_SIZE && Value.is_ascii()
+    if Utf16Length <= StackBufferSize && Value.is_ascii()
     {
-        let mut Buffer = [0u8; STACK_BUFFER_SIZE];
+        let mut Buffer = [0u8; StackBufferSize];
 
-        for (Index, &Byte) in Value.as_bytes().iter().enumerate()
+        let Lower = &mut Buffer[..Utf16Length];
+        let (Pairs, _) = Lower.as_chunks_mut::<2>();
+
+        for (Pair, &Byte) in Pairs.iter_mut().zip(Value.as_bytes())
         {
-            Buffer[Index * 2] = Byte.to_ascii_lowercase();
+            Pair[0] = Byte.to_ascii_lowercase();
         }
 
-        return cityhasher::hash(&Buffer[..Utf16Length]);
+        return cityhasher::hash(Lower);
     }
 
-    // General fallback
+    // General fallback for longer or non-ASCII strings
     let Bytes: Vec<u8> = Value
         .to_ascii_lowercase()
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect();
 
-    cityhasher::hash(Bytes)
+    cityhasher::hash(&Bytes)
 }
+
+/*
+================
+Tests
+================
+*/
+
+#[cfg(test)]
+mod Tests
+{
+use rstest::rstest;
+use super::*;
+
+#[rstest]
+#[case("", 0x9AE16A3B2F90404F)]
+#[case("/Game/Props/Barrel", 0xFC0E239887BEC96A)]
+#[case("/game/props/barrel", 0xFC0E239887BEC96A)]
+#[case("/Engine/EngineResources/DefaultTexture", 0x8B94C079CF53AF6B)]
+#[case("MyMod_P", 0x92428CC87D5B5F26)]
+#[case("pakchunk0-Windows", 0x81E4DD3D9595E447)]
+#[case("GARCON", 0xFA4E312373A1B640)]
+#[case("GARçON", 0xFE9B466F3D199AAE)]
+#[case("garçon", 0xFE9B466F3D199AAE)]
+#[case("GRUN", 0x9C8F23CDAFE67C3C)]
+#[case("GRÜN", 0xE296DFA681EEA725)]
+#[case("grÜn", 0xE296DFA681EEA725)]
+fn TestHashPackageName(#[case] Name: &str, #[case] ExpectedHash: u64)
+{
+    assert_eq!(HashPackageName(Name), ExpectedHash);
+}
+
+#[test]
+fn TestHashPackageNameLong()
+{
+    let LongName = "A".repeat(1000);
+    assert_eq!(HashPackageName(&LongName), 0xFE82776341E43818);
+}
+
+} // mod Tests

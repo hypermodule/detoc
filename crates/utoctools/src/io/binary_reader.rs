@@ -157,33 +157,39 @@ pub fn ReadFString(&mut self) -> Result<String>
         Ordering::Greater =>
         {
             let CharCount = (Num - 1) as usize;
-            let Chars = self.ReadBytes(CharCount)?;
+            let Str = self.ReadUtf8String(CharCount)?;
             self.ReadU8()?; // Skip null terminator
-            Ok(String::from_utf8(Chars)?)
+            Ok(Str)
         }
         Ordering::Less =>
         {
             let CharCount = (Num.unsigned_abs() - 1) as usize;
-            self.EnsureRemainingBytes(CharCount * 2 + 2)?;
-            let mut WideChars = vec![0u16; CharCount];
-            self.Stream.read_u16_into::<LE>(&mut WideChars)?;
-            self.Position += (CharCount as u64) * 2;
+            let Str = self.ReadUtf16String(CharCount)?;
             self.ReadU16()?; // Skip null terminator
-            Ok(String::from_utf16(&WideChars)?)
+            Ok(Str)
         }
     }
 }
 
-pub fn ReadUtf8String(&mut self) -> Result<String>
+pub fn ReadUtf8String(&mut self, CharCount: usize) -> Result<String>
 {
-    let CharCount = self.ReadU32()? as usize;
     let Chars = self.ReadBytes(CharCount)?;
     Ok(String::from_utf8(Chars)?)
 }
 
-pub fn ReadFixedSizeString(&mut self, FixedSize: usize) -> Result<String>
+pub fn ReadUtf16String(&mut self, CharCount: usize) -> Result<String>
+{
+    self.EnsureRemainingBytes(CharCount * 2)?;
+    let mut WideChars = vec![0u16; CharCount];
+    self.Stream.read_u16_into::<LE>(&mut WideChars)?;
+    self.Position += (CharCount as u64) * 2;
+    Ok(String::from_utf16(&WideChars)?)
+}
+
+pub fn ReadNullPaddedUtf8String(&mut self, FixedSize: usize) -> Result<String>
 {
     let mut Chars = self.ReadBytes(FixedSize)?;
+
     if let Some(pos) = Chars.iter().position(|&b| b == 0)
     {
         Chars.truncate(pos);

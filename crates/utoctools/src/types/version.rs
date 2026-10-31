@@ -32,10 +32,10 @@ EIoStoreTocVersion
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EIoStoreTocVersion
 {
-    Invalid = 0,
-    PerfectHashWithOverflow = 5,
-    OnDemandMetaData = 6,
-    RemovedOnDemandMetaData = 7,
+    Invalid                      = 0,
+    PerfectHashWithOverflow      = 5,
+    OnDemandMetaData             = 6,
+    RemovedOnDemandMetaData      = 7,
     ReplaceIoChunkHashWithIoHash = 8,
 }
 
@@ -72,10 +72,10 @@ EIoContainerHeaderVersion
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EIoContainerHeaderVersion
 {
-    LocalizedPackages = 1,
-    OptionalSegmentPackages = 2,
-    NoExportInfo = 3,
-    SoftPackageReferences = 4,
+    LocalizedPackages           = 1,
+    OptionalSegmentPackages     = 2,
+    NoExportInfo                = 3,
+    SoftPackageReferences       = 4,
     SoftPackageReferencesOffset = 5,
 }
 
@@ -171,25 +171,25 @@ EUnrealEngineObjectUE5Version
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EUnrealEngineObjectUE5Version
 {
-    InitialVersion = 1000,
-    NamesReferencedFromExportData = 1001,
-    PayloadTOC = 1002,
-    OptionalResources = 1003,
-    LargeWorldCoordinates = 1004,
-    RemoveObjectExportPackageGUID = 1005,
-    TrackObjectExportIsInherited = 1006,
-    FSoftObjectPathRemoveAssetPathNames = 1007,
-    AddSoftObjectPathList = 1008,
-    DataResources = 1009,
-    ScriptSerializationOffset = 1010,
+    InitialVersion                                  = 1000,
+    NamesReferencedFromExportData                   = 1001,
+    PayloadTOC                                      = 1002,
+    OptionalResources                               = 1003,
+    LargeWorldCoordinates                           = 1004,
+    RemoveObjectExportPackageGUID                   = 1005,
+    TrackObjectExportIsInherited                    = 1006,
+    FSoftObjectPathRemoveAssetPathNames             = 1007,
+    AddSoftObjectPathList                           = 1008,
+    DataResources                                   = 1009,
+    ScriptSerializationOffset                       = 1010,
     PropertyTagExtensionAndOverridableSerialization = 1011,
-    PropertyTagCompleteTypeName = 1012,
-    AssetRegistryPackageBuildDependencies = 1013,
-    MetadataSerializationOffset = 1014,
-    VerseCells = 1015,
-    PackageSavedHash = 1016,
-    OsSubObjectShadowSerialization = 1017,
-    ImportTypeHierarchies = 1018,
+    PropertyTagCompleteTypeName                     = 1012,
+    AssetRegistryPackageBuildDependencies           = 1013,
+    MetadataSerializationOffset                     = 1014,
+    VerseCells                                      = 1015,
+    PackageSavedHash                                = 1016,
+    OsSubObjectShadowSerialization                  = 1017,
+    ImportTypeHierarchies                           = 1018,
 }
 
 /*
