@@ -213,7 +213,7 @@ where
     Ok(Array)
 }
 
-pub fn ReadLengthPrefixedArray<T, F>(&mut self, ReadElem: F) -> Result<Vec<T>>
+pub fn ReadTArray<T, F>(&mut self, ReadElem: F) -> Result<Vec<T>>
 where
     F: FnMut(&mut Self) -> Result<T>,
 {

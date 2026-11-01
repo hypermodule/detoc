@@ -15,7 +15,7 @@ pub struct FNameMap
 {
     Type: EMappedNameType,
     Names: Vec<String>,
-    NameLookup: HashMap<String, usize>,
+    NameLookup: HashMap<String, usize>, // TODO(perf): Use IndexSet?
 }
 
 impl FNameMap
@@ -101,7 +101,7 @@ pub fn ReadNameBatch<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Vec<Str
         return Ok(vec![]);
     }
 
-    let _NumStringBytes = Ar.ReadU32()?;
+    let _NumStringBytes = Ar.ReadU32()?; // TODO(perf): Use this to pre-allocate buffer for all names?
     let _HashVersion = Ar.ReadU64()?;
     let _HashBytes = Ar.ReadBytes(NumNames * 8)?;
 
@@ -155,10 +155,7 @@ where
         Ar.WriteU64(HashFName(Name.as_ref()))?;
     }
 
-    for Header in &NameHeaders
-    {
-        Header.Write(Ar)?;
-    }
+    Ar.WriteArray(&NameHeaders, FSerializedNameHeader::Write)?;
 
     for (Name, Header) in Names.iter().zip(NameHeaders.iter())
     {

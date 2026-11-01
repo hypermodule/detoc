@@ -169,19 +169,19 @@ pub fn WriteNullPaddedUtf8String(&mut self, Value: &str, FixedSize: usize) -> Re
 
 pub fn WriteArray<T, F>(&mut self, Slice: &[T], mut WriteElem: F) -> Result<()>
 where
-    F: FnMut(&mut Self, &T) -> Result<()>,
+    F: FnMut(&T, &mut Self) -> Result<()>,
 {
     for Element in Slice
     {
-        WriteElem(self, Element)?;
+        WriteElem(Element, self)?;
     }
 
     Ok(())
 }
 
-pub fn WriteLengthPrefixedArray<T, F>(&mut self, Slice: &[T], WriteElem: F) -> Result<()>
+pub fn WriteTArray<T, F>(&mut self, Slice: &[T], WriteElem: F) -> Result<()>
 where
-    F: FnMut(&mut Self, &T) -> Result<()>,
+    F: FnMut(&T, &mut Self) -> Result<()>,
 {
     self.WriteU32(Slice.len() as u32)?;
     self.WriteArray(Slice, WriteElem)
