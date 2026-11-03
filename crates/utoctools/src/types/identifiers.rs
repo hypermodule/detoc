@@ -1,8 +1,8 @@
-use std::fmt::{Debug, Formatter};
-use std::io::{Read, Seek, Write};
+use crate::io::{BinaryReader, BinaryWriter};
 use anyhow::{Result, bail};
 use hex::ToHex;
-use crate::io::{BinaryReader, BinaryWriter};
+use std::fmt::{Debug, Formatter};
+use std::io::{Read, Seek, Write};
 
 /*
 ================
@@ -86,27 +86,40 @@ FIoChunkHash
 ================
 */
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct FIoChunkHash([u8; 32]);
 
 impl FIoChunkHash
 {
-
 pub fn FromBlake3(Hash: &[u8; 32]) -> Self
 {
-    let mut Data = [0; 32];
+    let mut Data = [0u8; 32];
     Data[0..20].copy_from_slice(&Hash[0..20]);
     Self(Data)
 }
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
-    let ChunkHash = Ar.ReadFixedBytes::<32>()?;
-    Ok(Self(ChunkHash))
+    let Hash = Ar.ReadFixedBytes::<32>()?;
+    Ok(Self(Hash))
 }
 
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
     Ar.WriteBytes(&self.0)?;
+    Ok(())
+}
+
+pub fn ReadIoHash<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let mut Hash = [0u8; 32];
+    Ar.ReadSlice(&mut Hash[0..20])?;
+    Ok(Self(Hash))
+}
+
+pub fn WriteIoHash<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteBytes(&self.0[0..20])?;
     Ok(())
 }
 
@@ -347,10 +360,10 @@ Tests
 #[cfg(test)]
 mod Tests
 {
-use rstest::rstest;
-use super::*;
+    use super::*;
+    use rstest::rstest;
 
-#[rstest]
+    #[rstest]
 #[case("", 0x9AE16A3B2F90404F)]
 #[case("/Game/Props/Barrel", 0xFC0E239887BEC96A)]
 #[case("/game/props/barrel", 0xFC0E239887BEC96A)]

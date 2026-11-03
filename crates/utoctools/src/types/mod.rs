@@ -1,6 +1,6 @@
 mod version;
 mod identifiers;
-pub mod name_map;
+mod name_map;
 
 // TODO: Narrow this down?
 pub use identifiers::*;

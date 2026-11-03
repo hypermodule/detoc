@@ -143,6 +143,14 @@ pub fn ReadFixedBytes<const N: usize>(&mut self) -> Result<[u8; N]>
     self.Position += N as u64;
     Ok(Buffer)
 }
+    
+pub fn ReadSlice(&mut self, Buffer: &mut [u8]) -> Result<()>
+{
+    self.EnsureRemainingBytes(Buffer.len())?;
+    self.Stream.read_exact(Buffer)?;
+    self.Position += Buffer.len() as u64;
+    Ok(())
+}
 
 pub fn ReadFString(&mut self) -> Result<String>
 {

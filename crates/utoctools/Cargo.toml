@@ -14,6 +14,7 @@ lz4_flex.workspace = true
 aes.workspace = true
 hex.workspace = true
 cityhasher.workspace = true
+bitflags.workspace = true
 
 [dev-dependencies]
 rstest = "0.28.0"
