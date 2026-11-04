@@ -10,32 +10,32 @@ FIoStoreTocHeader
 ================
 */
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct FIoStoreTocHeader
 {
-    TocMagic: [u8; 16],
-    Version: EIoStoreTocVersion,
-    Reserved0: u8,
-    Reserved1: u16,
-    TocHeaderSize: u32,
-    TocEntryCount: u32,
-    TocCompressedBlockEntryCount: u32,
-    TocCompressedBlockEntrySize: u32,
-    CompressionMethodNameCount: u32,
-    CompressionMethodNameLength: u32,
-    CompressionBlockSize: u32,
-    DirectoryIndexSize: u32,
-    PartitionCount: u32,
-    ContainerId: FIoContainerId,
-    EncryptionKeyGuid: FGuid,
-    ContainerFlags: EIoContainerFlags,
-    Reserved3: u8,
-    Reserved4: u16,
-    TocChunkPerfectHashSeedsCount: u32,
-    PartitionSize: u64,
-    TocChunksWithoutPerfectHashCount: u32,
-    Reserved7: u32,
-    Reserved8: [u64; 5],
+    pub TocMagic: [u8; 16],
+    pub Version: EIoStoreTocVersion,
+    pub Reserved0: u8,
+    pub Reserved1: u16,
+    pub TocHeaderSize: u32,
+    pub TocEntryCount: u32,
+    pub TocCompressedBlockEntryCount: u32,
+    pub TocCompressedBlockEntrySize: u32,
+    pub CompressionMethodNameCount: u32,
+    pub CompressionMethodNameLength: u32,
+    pub CompressionBlockSize: u32,
+    pub DirectoryIndexSize: u32,
+    pub PartitionCount: u32,
+    pub ContainerId: FIoContainerId,
+    pub EncryptionKeyGuid: FGuid,
+    pub ContainerFlags: EIoContainerFlags,
+    pub Reserved3: u8,
+    pub Reserved4: u16,
+    pub TocChunkPerfectHashSeedsCount: u32,
+    pub PartitionSize: u64,
+    pub TocChunksWithoutPerfectHashCount: u32,
+    pub Reserved7: u32,
+    pub Reserved8: [u64; 5],
 }
 
 impl FIoStoreTocHeader
@@ -315,7 +315,7 @@ FIoStoreTocEntryMeta
 ================
 */
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FIoStoreTocEntryMeta
 {
     ChunkHash: FIoChunkHash,
@@ -325,11 +325,17 @@ pub struct FIoStoreTocEntryMeta
 impl FIoStoreTocEntryMeta
 {
 
+pub fn New(ChunkHash: FIoChunkHash, Flags: FIoStoreTocEntryMetaFlags) -> Self
+{
+    Self { ChunkHash, Flags }
+}
+
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, Version: EIoStoreTocVersion) -> Result<Self>
 {
     if Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
     {
-        let ChunkHash = FIoChunkHash::ReadIoHash(Ar)?;
+        let HashBytes = Ar.ReadFixedBytes::<20>()?;
+        let ChunkHash = FIoChunkHash::FromBytes(HashBytes);
         let Flags = FIoStoreTocEntryMetaFlags::Read(Ar)?;
         Ar.ReadFixedBytes::<3>()?; // Padding
 
@@ -337,7 +343,8 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, Version: EIoStoreTocVersio
     }
     else
     {
-        let ChunkHash = FIoChunkHash::Read(Ar)?;
+        let HashBytes = Ar.ReadFixedBytes::<32>()?;
+        let ChunkHash = FIoChunkHash::FromBytes(HashBytes);
         let Flags = FIoStoreTocEntryMetaFlags::Read(Ar)?;
 
         Ok(Self { ChunkHash, Flags })
@@ -348,17 +355,29 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>, Version: EIoStore
 {
     if Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
     {
-        self.ChunkHash.WriteIoHash(Ar)?;
+        let HashBytes = self.ChunkHash.AsBytes::<20>();
+        Ar.WriteBytes(HashBytes)?;
         self.Flags.Write(Ar)?;
         Ar.WriteBytes(&[0u8; 3])?; // Padding
     }
     else
     {
-        self.ChunkHash.Write(Ar)?;
+        let HashBytes = self.ChunkHash.AsBytes::<32>();
+        Ar.WriteBytes(HashBytes)?;
         self.Flags.Write(Ar)?;
     }
 
     Ok(())
+}
+
+pub fn ChunkHash(&self) -> &FIoChunkHash
+{
+    &self.ChunkHash
+}
+
+pub fn Flags(&self) -> FIoStoreTocEntryMetaFlags
+{
+    self.Flags
 }
 
 } // FIoStoreTocEntryMeta
@@ -391,6 +410,16 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, TocCompressedBlockEntryCou
     Ok(Self { HashSize, TocSignature, BlockSignature, ChunkBlockSignatures })
 }
 
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteU32(self.HashSize)?;
+    Ar.WriteBytes(&self.TocSignature)?;
+    Ar.WriteBytes(&self.BlockSignature)?;
+    Ar.WriteArray(&self.ChunkBlockSignatures, FSHAHash::Write)?;
+
+    Ok(())
+}
+
 } // impl TocSignatures
 
 /*
@@ -401,7 +430,7 @@ EIoContainerFlags
 
 bitflags!
 {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     pub struct EIoContainerFlags: u8
     {
         const Compressed = 0b00001;

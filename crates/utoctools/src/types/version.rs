@@ -29,9 +29,10 @@ EIoStoreTocVersion
 */
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum EIoStoreTocVersion
 {
+    #[default]
     Invalid                      = 0,
     PerfectHashWithOverflow      = 5,
     OnDemandMetaData             = 6,

@@ -10,7 +10,7 @@ FGuid
 ================
 */
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct FGuid
 {
     A: u32,
@@ -91,36 +91,19 @@ pub struct FIoChunkHash([u8; 32]);
 
 impl FIoChunkHash
 {
-pub fn FromBlake3(Hash: &[u8; 32]) -> Self
+
+pub fn FromBytes<const N: usize>(Bytes: [u8; N]) -> Self
 {
+    const { assert!(N == 20 || N == 32, "FIoChunkHash length must be 20 or 32 bytes") };
     let mut Data = [0u8; 32];
-    Data[0..20].copy_from_slice(&Hash[0..20]);
+    Data[..N].copy_from_slice(&Bytes);
     Self(Data)
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn AsBytes<const N: usize>(&self) -> &[u8; N]
 {
-    let Hash = Ar.ReadFixedBytes::<32>()?;
-    Ok(Self(Hash))
-}
-
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
-{
-    Ar.WriteBytes(&self.0)?;
-    Ok(())
-}
-
-pub fn ReadIoHash<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
-{
-    let mut Hash = [0u8; 32];
-    Ar.ReadSlice(&mut Hash[0..20])?;
-    Ok(Self(Hash))
-}
-
-pub fn WriteIoHash<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
-{
-    Ar.WriteBytes(&self.0[0..20])?;
-    Ok(())
+    const { assert!(N == 20 || N == 32, "FIoChunkHash length must be 20 or 32 bytes") };
+    self.0[..N].try_into().unwrap()
 }
 
 } // impl FIoChunkHash
@@ -172,7 +155,7 @@ FIoContainerId
 ================
 */
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct FIoContainerId(u64);
 
 impl FIoContainerId
