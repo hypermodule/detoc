@@ -2,7 +2,7 @@ use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result, Context, ensure};
 use bitflags::bitflags;
 use crate::io::{BinaryReader, BinaryWriter};
-use crate::types::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoContainerId, FSHAHash};
+use crate::types::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoContainerId};
 
 /*
 ================
@@ -381,46 +381,6 @@ pub fn Flags(&self) -> FIoStoreTocEntryMetaFlags
 }
 
 } // FIoStoreTocEntryMeta
-
-/*
-================
-TocSignatures
-================
-*/
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TocSignatures
-{
-    HashSize: u32,
-    TocSignature: Vec<u8>,
-    BlockSignature: Vec<u8>,
-    ChunkBlockSignatures: Vec<FSHAHash>,
-}
-
-impl TocSignatures
-{
-
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, TocCompressedBlockEntryCount: u32) -> Result<Self>
-{
-    let HashSize = Ar.ReadU32()?;
-    let TocSignature = Ar.ReadBytes(HashSize as usize)?;
-    let BlockSignature = Ar.ReadBytes(HashSize as usize)?;
-    let ChunkBlockSignatures = Ar.ReadArray(TocCompressedBlockEntryCount as usize, FSHAHash::Read)?;
-
-    Ok(Self { HashSize, TocSignature, BlockSignature, ChunkBlockSignatures })
-}
-
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
-{
-    Ar.WriteU32(self.HashSize)?;
-    Ar.WriteBytes(&self.TocSignature)?;
-    Ar.WriteBytes(&self.BlockSignature)?;
-    Ar.WriteArray(&self.ChunkBlockSignatures, FSHAHash::Write)?;
-
-    Ok(())
-}
-
-} // impl TocSignatures
 
 /*
 ================

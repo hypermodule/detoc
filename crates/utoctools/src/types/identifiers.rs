@@ -1,8 +1,8 @@
-use crate::io::{BinaryReader, BinaryWriter};
-use anyhow::{Result, bail};
-use hex::ToHex;
 use std::fmt::{Debug, Formatter};
 use std::io::{Read, Seek, Write};
+use anyhow::{Result, bail};
+use hex::ToHex;
+use crate::io::{BinaryReader, BinaryWriter};
 
 /*
 ================
