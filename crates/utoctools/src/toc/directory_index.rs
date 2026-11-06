@@ -1,4 +1,4 @@
-use std::io::{Read, Seek, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use anyhow::{ensure, Result};
 use crate::io::{BinaryReader, BinaryWriter};
 
@@ -8,7 +8,7 @@ EntryIndex
 ================
 */
 
-pub type EntryIndex = usize;
+type EntryIndex = usize;
 
 /*
 ================
@@ -55,6 +55,17 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
     }
 
     Ok(())
+}
+    
+pub fn FromBytes(Bytes: &[u8]) -> Result<Self>
+{
+    if Bytes.is_empty()
+    {
+        return Ok(Self::default())
+    }
+
+    let mut Reader = BinaryReader::New(Cursor::new(Bytes))?;
+    Self::Read(&mut Reader)
 }
 
 pub fn New(MountPoint: &str) -> Self
