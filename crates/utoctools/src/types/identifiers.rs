@@ -1,4 +1,4 @@
-use std::fmt::{Debug, Formatter};
+use std::fmt::{Debug, Display, Formatter};
 use std::io::{Read, Seek, Write};
 use anyhow::{Result, bail};
 use hex::ToHex;
@@ -43,6 +43,20 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 }
 
 } // impl FGuid
+
+impl Display for FGuid
+{
+
+fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
+{
+    write!(
+        f,
+        "{:08X}-{:04X}-{:04X}-{:04X}-{:04X}{:08X}",
+        self.A, self.B >> 16, self.B & 0xFFFF, self.C >> 16, self.C & 0xFFFF, self.D
+    )
+}
+
+} // impl Display for FGuid
 
 /*
 ================

@@ -74,14 +74,26 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, A
     let mut DirectoryIndexBytes = Ar.ReadBytes(Header.DirectoryIndexSize as usize)?;
     if Header.ContainerFlags.contains(EIoContainerFlags::Encrypted)
     {
-        let AesKey = AesKeys
-            .get(&Header.EncryptionKeyGuid)
-            .with_context(|| format!("Missing AES key for GUID {:?}", Header.EncryptionKeyGuid))?;
-
-        AesKey.Decrypt(&mut DirectoryIndexBytes);
-        EncryptionKey = Some(AesKey.clone());
+        if let Some(AesKey) = AesKeys.get(&Header.EncryptionKeyGuid)
+        {
+            AesKey.Decrypt(&mut DirectoryIndexBytes);
+            EncryptionKey = Some(AesKey.clone());
+        }
     }
-    let DirectoryIndex = FIoDirectoryIndexResource::FromBytes(&DirectoryIndexBytes)?;
+
+    let DirectoryIndex = FIoDirectoryIndexResource::FromBytes(&DirectoryIndexBytes).with_context(|| {
+        if Header.ContainerFlags.contains(EIoContainerFlags::Encrypted) && EncryptionKey.is_none()
+        {
+            format!(
+                "Failed to parse directory index (missing AES key for GUID {})",
+                Header.EncryptionKeyGuid
+            )
+        }
+        else
+        {
+            "Failed to parse directory index".to_string()
+        }
+    })?;
 
     let ChunkMetas = Ar.ReadArray(Header.TocEntryCount as usize, |R| {
         FIoStoreTocEntryMeta::Read(R, Header.Version)
