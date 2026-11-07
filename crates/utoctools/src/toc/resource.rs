@@ -230,6 +230,18 @@ pub fn MountedPath(&self, ChunkId: &FIoChunkId) -> Option<String>
     Some(Result)
 }
 
+pub fn CompressionMethod(&self, CompressionMethodIndex: usize) -> Option<CompressionMethod>
+{
+    if CompressionMethodIndex == 0
+    {
+        None
+    }
+    else
+    {
+        Some(self.CompressionMethods[CompressionMethodIndex - 1])
+    }
+}
+
 } // impl FIoStoreTocResource
 
 /*
