@@ -48,6 +48,11 @@ pub struct FIoStoreTocResource
 impl FIoStoreTocResource
 {
 
+pub fn New() -> Self
+{
+    Self::default()
+}
+
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
 {
     let Header = FIoStoreTocHeader::Read(Ar)?;
@@ -206,6 +211,23 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
     // We don't write on-demand metadata here because we only support EIoContainerFlags::Indexed
 
     Ok(())
+}
+
+pub fn MountedPath(&self, ChunkId: &FIoChunkId) -> Option<String>
+{
+    let Index = self.ChunkIdMap.get(ChunkId)?;
+    let Path = self.FileMap.get(Index)?;
+    let MountPoint = self.DirectoryIndex.MountPoint();
+
+    let mut Result = String::with_capacity(MountPoint.len() + Path.len() + 1);
+    Result.push_str(MountPoint);
+    if !Result.is_empty() && !Result.ends_with('/')
+    {
+        Result.push('/');
+    }
+    Result.push_str(Path);
+
+    Some(Result)
 }
 
 } // impl FIoStoreTocResource
