@@ -28,6 +28,15 @@ pub struct FIoDirectoryIndexResource
 impl FIoDirectoryIndexResource
 {
 
+pub fn New(MountPoint: &str) -> Self
+{
+    Self
+    {
+        MountPoint: MountPoint.to_string(),
+        ..Self::default()
+    }
+}
+    
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
     let MountPoint = Ar.ReadFString()?;
@@ -67,14 +76,13 @@ pub fn FromBytes(Bytes: &[u8]) -> Result<Self>
     let mut Reader = BinaryReader::New(Cursor::new(Bytes))?;
     Self::Read(&mut Reader)
 }
-
-pub fn New(MountPoint: &str) -> Self
+    
+pub fn ToBytes(&self) -> Result<Vec<u8>>
 {
-    Self
-    {
-        MountPoint: MountPoint.to_string(),
-        ..Self::default()
-    }
+    let mut Buffer = Vec::new();
+    let mut Writer = BinaryWriter::New(Cursor::new(&mut Buffer));
+    self.Write(&mut Writer)?;
+    Ok(Buffer)
 }
 
 pub fn MountPoint(&self) -> &str

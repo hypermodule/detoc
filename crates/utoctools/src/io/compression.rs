@@ -22,6 +22,7 @@ pub enum CompressionMethod
 
 impl CompressionMethod
 {
+pub const NAME_LENGTH: usize = 32; // u32
 
 pub fn FromString(MethodName: &str) -> Result<CompressionMethod>
 {

@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, Write};
 use anyhow::{Result, Context};
 use crate::io::{AesKey, BinaryReader, BinaryWriter, CompressionMethod};
-use crate::toc::{FIoStoreTocCompressedBlockEntry, FIoDirectoryIndexResource, FIoOffsetAndLength, EIoContainerFlags};
-use crate::toc::{FIoStoreTocEntryMeta, FIoStoreTocHeader};
-use crate::types::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoChunkId, FSHAHash};
+use crate::toc::{FIoStoreTocCompressedBlockEntry, FIoDirectoryIndexResource, FIoOffsetAndLength};
+use crate::toc::{FIoStoreTocEntryMeta, FIoStoreTocHeader, EIoContainerFlags};
+use crate::types::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoChunkId, FIoContainerId, FSHAHash};
 
 /*
 ================
@@ -18,7 +18,7 @@ pub type TocEntryIndex = usize; // u32
 pub struct FIoStoreTocResource
 {
     // Serialized members
-    pub Header: FIoStoreTocHeader,
+    //pub Header: FIoStoreTocHeader, // Don't store, because we need to reconstruct it at write time
     pub ChunkIds: Vec<FIoChunkId>,
     pub ChunkOffsetLengths: Vec<FIoOffsetAndLength>,
     pub ChunkPerfectHashSeeds: Vec<i32>,
@@ -29,6 +29,15 @@ pub struct FIoStoreTocResource
     pub DirectoryIndex: FIoDirectoryIndexResource,
     pub ChunkMetas: Vec<FIoStoreTocEntryMeta>,
     pub OnDemandMeta: Option<TocOnDemandMeta>,
+
+    // Serialized in header (extrinsic fields)
+    pub Version: EIoStoreTocVersion,
+    pub ContainerId: FIoContainerId,
+    pub CompressionBlockSize: u32,
+    pub PartitionSize: u64,
+    pub PartitionCount: u32,
+    pub EncryptionKeyGuid: FGuid,
+    pub ContainerFlags: EIoContainerFlags,
 
     // Not serialized
     pub FileMap: HashMap<TocEntryIndex, String>,
@@ -56,19 +65,18 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, A
     let CompressionBlocks =
         Ar.ReadArray(Header.TocCompressedBlockEntryCount as usize, FIoStoreTocCompressedBlockEntry::Read)?;
 
-    let mut CompressionMethods = Vec::with_capacity(Header.CompressionMethodNameCount as usize);
-    for _ in 0..Header.CompressionMethodNameCount
-    {
-        let Name = Ar.ReadNullPaddedUtf8String(Header.CompressionMethodNameLength as usize)?;
-        let Method = CompressionMethod::FromString(&Name)?;
-        CompressionMethods.push(Method);
-    }
+    let CompressionMethods = Ar.ReadArray(Header.CompressionMethodNameCount as usize, |Reader| {
+        let Name = Reader.ReadNullPaddedUtf8String(Header.CompressionMethodNameLength as usize)?;
+        CompressionMethod::FromString(&Name)
+    })?;
 
     let mut Signatures = None;
     if Header.ContainerFlags.contains(EIoContainerFlags::Signed)
     {
         Signatures = Some(TocSignatures::Read(Ar, Header.TocCompressedBlockEntryCount)?);
     }
+
+    // TODO: Make DirectoryIndex read conditional on EIoContainerFlags::Indexed
 
     let mut EncryptionKey = None;
     let mut DirectoryIndexBytes = Ar.ReadBytes(Header.DirectoryIndexSize as usize)?;
@@ -115,7 +123,6 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, A
 
     Ok(Self
     {
-        Header,
         ChunkIds,
         ChunkOffsetLengths,
         ChunkPerfectHashSeeds,
@@ -126,10 +133,79 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, A
         DirectoryIndex,
         ChunkMetas,
         OnDemandMeta,
+
+        Version: Header.Version,
+        ContainerId: Header.ContainerId,
+        CompressionBlockSize: Header.CompressionBlockSize,
+        PartitionSize: Header.PartitionSize,
+        PartitionCount: Header.PartitionCount,
+        EncryptionKeyGuid: Header.EncryptionKeyGuid,
+        ContainerFlags: Header.ContainerFlags,
+
         FileMap,
         ChunkIdMap,
         EncryptionKey,
     })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    let mut ContainerFlags = EIoContainerFlags::Indexed;
+    if !self.CompressionMethods.is_empty()
+    {
+        ContainerFlags |= EIoContainerFlags::Compressed;
+    }
+
+    let DirectoryIndexBytes = self.DirectoryIndex.ToBytes()?;
+
+    let Header = FIoStoreTocHeader
+    {
+        TocMagic: FIoStoreTocHeader::MAGIC,
+        Version: self.Version,
+        Reserved0: 0,
+        Reserved1: 0,
+        TocHeaderSize: FIoStoreTocHeader::TOC_HEADER_SIZE,
+        TocEntryCount: self.ChunkIds.len().try_into()?,
+        TocCompressedBlockEntryCount: self.CompressionBlocks.len().try_into()?,
+        TocCompressedBlockEntrySize: FIoStoreTocCompressedBlockEntry::SIZE,
+        CompressionMethodNameCount: self.CompressionMethods.len().try_into()?,
+        CompressionMethodNameLength: CompressionMethod::NAME_LENGTH.try_into()?,
+        CompressionBlockSize: self.CompressionBlockSize,
+        DirectoryIndexSize: DirectoryIndexBytes.len().try_into()?,
+        PartitionCount: self.PartitionCount,
+        ContainerId: self.ContainerId,
+        EncryptionKeyGuid: FGuid::default(),
+        ContainerFlags,
+        Reserved3: 0,
+        Reserved4: 0,
+        TocChunkPerfectHashSeedsCount: self.ChunkPerfectHashSeeds.len().try_into()?,
+        PartitionSize: self.PartitionSize,
+        TocChunksWithoutPerfectHashCount: self.ChunkIndicesWithoutPerfectHash.len().try_into()?,
+        Reserved7: 0,
+        Reserved8: [0, 0, 0, 0, 0],
+    };
+
+    Header.Write(Ar)?;
+    Ar.WriteArray(&self.ChunkIds, FIoChunkId::Write)?;
+    Ar.WriteArray(&self.ChunkOffsetLengths, FIoOffsetAndLength::Write)?;
+    Ar.WriteArray(&self.ChunkPerfectHashSeeds, |&Seed, Writer| Writer.WriteI32(Seed))?;
+    Ar.WriteArray(&self.ChunkIndicesWithoutPerfectHash, |&Index, Writer| Writer.WriteI32(Index))?;
+
+    Ar.WriteArray(&self.CompressionBlocks, FIoStoreTocCompressedBlockEntry::Write)?;
+    for CompressionMethod in &self.CompressionMethods
+    {
+        Ar.WriteNullPaddedUtf8String(CompressionMethod.ToString(), CompressionMethod::NAME_LENGTH)?;
+    }
+
+    // We don't write Signatures here because we only support unsigned containers
+
+    Ar.WriteBytes(&DirectoryIndexBytes)?;
+
+    Ar.WriteArray(&self.ChunkMetas, |Meta, Writer| Meta.Write(Writer, Header.Version))?;
+
+    // We don't write on-demand metadata here because we only support EIoContainerFlags::Indexed
+
+    Ok(())
 }
 
 } // impl FIoStoreTocResource
@@ -160,16 +236,6 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, TocCompressedBlockEntryCou
     let ChunkBlockSignatures = Ar.ReadArray(TocCompressedBlockEntryCount as usize, FSHAHash::Read)?;
 
     Ok(Self { HashSize, TocSignature, BlockSignature, ChunkBlockSignatures })
-}
-
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
-{
-    Ar.WriteU32(self.HashSize)?;
-    Ar.WriteBytes(&self.TocSignature)?;
-    Ar.WriteBytes(&self.BlockSignature)?;
-    Ar.WriteArray(&self.ChunkBlockSignatures, FSHAHash::Write)?;
-
-    Ok(())
 }
 
 } // impl TocSignatures
@@ -211,21 +277,6 @@ pub fn Read<R: Read + Seek>(
     }
 
     Ok(Self { ChunkMetas, CompressedBlockMetas })
-}
-
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
-{
-    for Meta in &self.ChunkMetas
-    {
-        Ar.WriteBytes(Meta.AsBytes::<20>())?;
-    }
-
-    for Meta in &self.CompressedBlockMetas
-    {
-        Ar.WriteBytes(Meta.AsBytes::<20>())?;
-    }
-
-    Ok(())
 }
 
 } // impl TocOnDemandMeta

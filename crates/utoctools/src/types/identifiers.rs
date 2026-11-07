@@ -209,13 +209,29 @@ pub struct FIoChunkId
 impl FIoChunkId
 {
 
-pub fn Create(ChunkId: u64, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
+pub fn New(ChunkId: u64, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
 {
     let mut Id = [0u8; 12];
     Id[0..8].copy_from_slice(&u64::to_le_bytes(ChunkId));
     Id[8..10].copy_from_slice(&u16::to_le_bytes(ChunkIndex));
     Id[11] = ChunkType as u8;
     Self { Id }
+}
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let Id = Ar.ReadFixedBytes::<12>()?;
+
+    // Verify that the chunk type is valid
+    EIoChunkType::FromU8(Id[11])?;
+
+    Ok(Self { Id })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteBytes(&self.Id)?;
+    Ok(())
 }
 
 pub fn ChunkId(&self) -> u64
@@ -240,23 +256,7 @@ pub fn PackageId(&self) -> FPackageId
 
 pub fn FromPackageId(PackageId: FPackageId, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
 {
-    Self::Create(PackageId.0, ChunkIndex, ChunkType)
-}
-
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
-{
-    let Id = Ar.ReadFixedBytes::<12>()?;
-
-    // Verify that the chunk type is valid
-    EIoChunkType::FromU8(Id[11])?;
-
-    Ok(Self { Id })
-}
-
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
-{
-    Ar.WriteBytes(&self.Id)?;
-    Ok(())
+    Self::New(PackageId.0, ChunkIndex, ChunkType)
 }
 
 } // impl FIoChunkId

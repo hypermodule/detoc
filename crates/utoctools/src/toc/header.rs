@@ -40,13 +40,13 @@ pub struct FIoStoreTocHeader
 
 impl FIoStoreTocHeader
 {
-const MAGIC: &[u8; 16] = b"-==--==--==--==-";
-const TOC_HEADER_SIZE: u32 = 144;
+pub const MAGIC: [u8; 16] = *b"-==--==--==--==-";
+pub const TOC_HEADER_SIZE: u32 = 144;
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
     let TocMagic = Ar.ReadFixedBytes::<16>()?;
-    if TocMagic != *Self::MAGIC
+    if TocMagic != Self::MAGIC
     {
         bail!("Unsupported TOC magic: {:?}", TocMagic.escape_ascii().to_string());
     }
@@ -229,6 +229,7 @@ pub struct FIoStoreTocCompressedBlockEntry
 
 impl FIoStoreTocCompressedBlockEntry
 {
+pub const SIZE: u32 = 12;
 const U40_MAX: u64 = (1 << 40) - 1;
 const U24_MAX: u32 = (1 << 24) - 1;
 
