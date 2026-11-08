@@ -70,9 +70,11 @@ EIoContainerHeaderVersion
 */
 
 #[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum EIoContainerHeaderVersion
 {
+    #[default]
+    Invalid                     = -1,
     LocalizedPackages           = 1,
     OptionalSegmentPackages     = 2,
     NoExportInfo                = 3,

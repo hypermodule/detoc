@@ -10,7 +10,7 @@ FNameMap
 ================
 */
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FNameMap
 {
     Type: EMappedNameType,
@@ -325,9 +325,10 @@ EMappedNameType
 */
 
 #[repr(u32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EMappedNameType
 {
+    #[default]
     Package   = 0,
     Container = 1,
     Global    = 2,

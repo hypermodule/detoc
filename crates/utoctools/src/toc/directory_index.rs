@@ -365,7 +365,7 @@ Serialization helpers
 ================
 */
 
-const NoneIndex: u32 = u32::MAX;
+const NONE_INDEX: u32 = u32::MAX;
 
 impl<R: Read + Seek> BinaryReader<R>
 {
@@ -373,7 +373,7 @@ impl<R: Read + Seek> BinaryReader<R>
 fn ReadIndex(&mut self) -> Result<EntryIndex>
 {
     let Raw = self.ReadU32()?;
-    ensure!(Raw != NoneIndex, "Index must not be None (0x{NoneIndex:X})");
+    ensure!(Raw != NONE_INDEX, "Index must not be None (0x{NONE_INDEX:X})");
     Ok(Raw as EntryIndex)
 }
 
@@ -381,12 +381,12 @@ fn ReadOptionalIndex(&mut self) -> Result<Option<EntryIndex>>
 {
     match self.ReadU32()?
     {
-        NoneIndex => Ok(None),
+        NONE_INDEX => Ok(None),
         Value => Ok(Some(Value as EntryIndex)),
     }
 }
 
-} // impl BinaryReader
+} // impl<R: Read + Seek> BinaryReader<R>
 
 impl<W: Write + Seek> BinaryWriter<W>
 {
@@ -394,7 +394,7 @@ impl<W: Write + Seek> BinaryWriter<W>
 fn WriteIndex(&mut self, Value: EntryIndex) -> Result<()>
 {
     let Raw = u32::try_from(Value)?;
-    ensure!(Raw != NoneIndex, "Index must not be None (0x{NoneIndex:X})");
+    ensure!(Raw != NONE_INDEX, "Index must not be None (0x{NONE_INDEX:X})");
     self.WriteU32(Raw)
 }
 
@@ -403,8 +403,8 @@ fn WriteOptionalIndex(&mut self, Value: Option<EntryIndex>) -> Result<()>
     match Value
     {
         Some(Index) => self.WriteIndex(Index),
-        None => self.WriteU32(NoneIndex),
+        None => self.WriteU32(NONE_INDEX),
     }
 }
 
-} // impl BinaryWriter
+} // impl<W: Write + Seek> BinaryWriter<W>

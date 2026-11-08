@@ -8,7 +8,7 @@ impl FIoStoreTocResource
 
 pub fn ReadChunk<R: Read + Seek>(
     &self,
-    CasAr: &mut BinaryReader<R>,
+    Cas: &mut BinaryReader<R>,
     EntryIndex: TocEntryIndex
 ) -> Result<Vec<u8>>
 {
@@ -45,11 +45,11 @@ pub fn ReadChunk<R: Read + Seek>(
         {
             None =>
             {
-                self.ReadRawBlock(CasAr, Block.Offset(), UncompressedSize, Out)?;
+                self.ReadRawBlock(Cas, Block.Offset(), UncompressedSize, Out)?;
             }
             Some(Method) =>
             {
-                let Compressed = self.ReadRawBlock(CasAr, Block.Offset(), CompressedSize, &mut Buffer)?;
+                let Compressed = self.ReadRawBlock(Cas, Block.Offset(), CompressedSize, &mut Buffer)?;
                 Method.Decompress(Compressed, &mut Out[..UncompressedSize])?;
             }
         }
