@@ -42,6 +42,60 @@ pub fn New(Version: EIoContainerHeaderVersion, ContainerId: FIoContainerId) -> S
     }
 }
 
+pub fn GetStoreEntry(&self, PackageId: FPackageId) -> Option<&FFilePackageStoreEntry>
+{
+    self.Packages.Get(PackageId)
+}
+
+pub fn LookupPackageRedirect(&self, SourcePackageId: FPackageId) -> Option<FPackageId>
+{
+    self.PackageRedirectLookup.get(&SourcePackageId).copied()
+}
+
+pub fn PackageIds(&self) -> impl Iterator<Item = FPackageId>
+{
+    self.Packages.PackageIds().copied()
+}
+
+pub fn AddPackage(&mut self, PackageId: FPackageId, StoreEntry: FFilePackageStoreEntry)
+{
+    self.Packages.Add(PackageId, StoreEntry);
+}
+
+pub fn AddLocalizedPackage(&mut self, SourcePackageName: &str)
+{
+    let SourcePackageId = FPackageId::FromName(SourcePackageName);
+
+    if self.LocalizedSourcePackageIds.insert(SourcePackageId)
+    {
+        let SourcePackageMappedName = self.RedirectNameMap.Store(SourcePackageName);
+
+        let LocalizedPackage = FIoContainerHeaderLocalizedPackage
+        {
+            SourcePackageId,
+            SourcePackageName: SourcePackageMappedName,
+        };
+
+        self.LocalizedPackages.push(LocalizedPackage);
+    }
+}
+
+pub fn AddPackageRedirect(&mut self, SourcePackageName: &str, RedirectPackageId: FPackageId)
+{
+    let SourcePackageId = FPackageId::FromName(SourcePackageName);
+    let SourcePackageMappedName = self.RedirectNameMap.Store(SourcePackageName);
+
+    let Redirect = FIoContainerHeaderPackageRedirect
+    {
+        SourcePackageId,
+        SourcePackageName: SourcePackageMappedName,
+        TargetPackageId: RedirectPackageId,
+    };
+
+    self.PackageRedirects.push(Redirect);
+    self.PackageRedirectLookup.insert(SourcePackageId, RedirectPackageId);
+}
+
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
     let Signature = Ar.ReadU32()?;
@@ -184,9 +238,19 @@ pub struct StoreEntries(BTreeMap<FPackageId, FFilePackageStoreEntry>);
 impl StoreEntries
 {
 
-pub fn Get(&self, PackageId: FPackageId) -> Option<FFilePackageStoreEntry>
+pub fn Get(&self, PackageId: FPackageId) -> Option<&FFilePackageStoreEntry>
 {
-    self.0.get(&PackageId).cloned()
+    self.0.get(&PackageId)
+}
+
+pub fn Add(&mut self, PackageId: FPackageId, StoreEntry: FFilePackageStoreEntry)
+{
+    self.0.insert(PackageId, StoreEntry);
+}
+
+pub fn PackageIds(&self) -> impl Iterator<Item = &FPackageId>
+{
+    self.0.keys()
 }
 
 pub fn PackageCount(&self) -> usize
