@@ -186,5 +186,11 @@ where
     self.WriteU32(Slice.len() as u32)?;
     self.WriteArray(Slice, WriteElem)
 }
+    
+pub fn WriteByteTArray(&mut self, Bytes: &[u8]) -> Result<()>
+{
+    self.WriteU32(Bytes.len().try_into()?)?;
+    self.WriteBytes(Bytes)
+}
 
 } // impl BinaryWriter

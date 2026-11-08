@@ -229,6 +229,12 @@ where
     self.ReadArray(Count, ReadElem)
 }
 
+pub fn ReadByteTArray(&mut self) -> Result<Vec<u8>>
+{
+    let Count = self.ReadU32()? as usize;
+    self.ReadBytes(Count)
+}
+
 fn EnsureRemainingBytes(&self, Count: usize) -> Result<()>
 {
     let Remaining = self.Length.saturating_sub(self.Position);

@@ -65,7 +65,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     if Version >= EIoContainerHeaderVersion::OptionalSegmentPackages
     {
         Header.OptionalSegmentPackageIds = Ar.ReadTArray(FPackageId::Read)?;
-        Header.OptionalSegmentStoreEntries = Ar.ReadTArray(BinaryReader::ReadU8)?;
+        Header.OptionalSegmentStoreEntries = Ar.ReadByteTArray()?;
     }
 
     Header.RedirectNameMap = FNameMap::Read(Ar, EMappedNameType::Container)?;
@@ -112,7 +112,62 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
-    todo!()
+    Ar.WriteU32(Self::MAGIC)?;
+    self.Version.Write(Ar)?;
+    self.ContainerId.Write(Ar)?;
+
+    if self.Version < EIoContainerHeaderVersion::OptionalSegmentPackages
+    {
+        let PackageCount: u32 = self.Packages.PackageCount().try_into()?;
+        Ar.WriteU32(PackageCount)?;
+    }
+
+    self.Packages.Write(Ar, self.Version)?;
+
+    if self.Version >= EIoContainerHeaderVersion::OptionalSegmentPackages
+    {
+        Ar.WriteTArray(&self.OptionalSegmentPackageIds, FPackageId::Write)?;
+        Ar.WriteByteTArray(&self.OptionalSegmentStoreEntries)?;
+    }
+
+    self.RedirectNameMap.Write(Ar)?;
+
+    Ar.WriteTArray(&self.LocalizedPackages, FIoContainerHeaderLocalizedPackage::Write)?;
+    Ar.WriteTArray(&self.PackageRedirects, FIoContainerHeaderPackageRedirect::Write)?;
+
+    if self.Version >= EIoContainerHeaderVersion::SoftPackageReferences
+    {
+        let bHasOffset = self.Version >= EIoContainerHeaderVersion::SoftPackageReferencesOffset;
+
+        let SerialInfoPos = Ar.Position()?;
+        if bHasOffset
+        {
+            FIoContainerHeaderSerialInfo::default().Write(Ar)?; // Write placeholder SerialInfo
+        }
+
+        let DataPos = Ar.Position()?;
+        Ar.WriteBoolean32(self.SoftPackageReferences.is_some())?;
+        if let Some(SoftPackageReferences) = &self.SoftPackageReferences
+        {
+            SoftPackageReferences.Write(Ar)?;
+        }
+
+        // Go back and fill out placeholder SerialInfo
+        if bHasOffset
+        {
+            let EndPos = Ar.Position()?;
+            let SerialInfo = FIoContainerHeaderSerialInfo
+            {
+                Offset: DataPos.try_into()?,
+                Size: (EndPos - DataPos).try_into()?,
+            };
+            Ar.Seek(SeekFrom::Start(SerialInfoPos))?;
+            SerialInfo.Write(Ar)?;
+            Ar.Seek(SeekFrom::Start(EndPos))?;
+        }
+    }
+
+    Ok(())
 }
 
 } // impl FIoContainerHeader
@@ -134,12 +189,16 @@ pub fn Get(&self, PackageId: FPackageId) -> Option<FFilePackageStoreEntry>
     self.0.get(&PackageId).cloned()
 }
 
+pub fn PackageCount(&self) -> usize
+{
+    self.0.len()
+}
+
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, Version: EIoContainerHeaderVersion) -> Result<Self>
 {
     let PackageIds = Ar.ReadTArray(FPackageId::Read)?;
 
-    let ByteCount = Ar.ReadU32()? as usize;
-    let Bytes = Ar.ReadBytes(ByteCount)?;
+    let Bytes = Ar.ReadByteTArray()?;
     let mut EntriesAr = BinaryReader::New(Cursor::new(Bytes))?;
 
     let mut Entries = BTreeMap::new();
@@ -215,8 +274,7 @@ pub fn Write<W: Write + Seek>(
         EntriesAr.WriteCArrayView(&Entry.ShaderMapHashes, FSHAHash::Write)?;
     }
 
-    Ar.WriteU32(Bytes.len().try_into()?)?;
-    Ar.WriteBytes(&Bytes)?;
+    Ar.WriteByteTArray(&Bytes)?;
 
     Ok(())
 }
@@ -330,7 +388,7 @@ impl FIoContainerHeaderSoftPackageReferences
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
     let PackageIds = Ar.ReadTArray(FPackageId::Read)?;
-    let PackageIndices = Ar.ReadTArray(BinaryReader::ReadU8)?;
+    let PackageIndices = Ar.ReadByteTArray()?;
 
     Ok(Self { PackageIds, PackageIndices })
 }
@@ -338,7 +396,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
     Ar.WriteTArray(&self.PackageIds, FPackageId::Write)?;
-    Ar.WriteTArray(&self.PackageIndices, |&Index, Writer| Writer.WriteU8(Index))?;
+    Ar.WriteByteTArray(&self.PackageIndices)?;
 
     Ok(())
 }
