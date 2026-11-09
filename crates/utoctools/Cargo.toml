@@ -15,6 +15,7 @@ aes.workspace = true
 hex.workspace = true
 cityhasher.workspace = true
 bitflags.workspace = true
+rayon.workspace = true
 
 [dev-dependencies]
 rstest = "0.28.0"

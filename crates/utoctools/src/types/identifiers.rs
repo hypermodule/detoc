@@ -149,6 +149,11 @@ pub fn FromName(Name: &str) -> Self
     Self(HashPackageName(Name))
 }
 
+pub fn Raw(&self) -> u64
+{
+    self.0
+}
+
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
     let PackageId = Ar.ReadU64()?;
@@ -178,6 +183,11 @@ impl FIoContainerId
 pub fn FromName(Name: &str) -> Self
 {
     Self(HashPackageName(Name))
+}
+
+pub fn Raw(&self) -> u64
+{
+    self.0
 }
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
@@ -218,22 +228,6 @@ pub fn New(ChunkId: u64, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
     Self { Id }
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
-{
-    let Id = Ar.ReadFixedBytes::<12>()?;
-
-    // Verify that the chunk type is valid
-    EIoChunkType::FromU8(Id[11])?;
-
-    Ok(Self { Id })
-}
-
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
-{
-    Ar.WriteBytes(&self.Id)?;
-    Ok(())
-}
-
 pub fn ChunkId(&self) -> u64
 {
     let mut ChunkIdBytes = [0u8; 8];
@@ -256,7 +250,29 @@ pub fn PackageId(&self) -> FPackageId
 
 pub fn FromPackageId(PackageId: FPackageId, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
 {
-    Self::New(PackageId.0, ChunkIndex, ChunkType)
+    Self::New(PackageId.Raw(), ChunkIndex, ChunkType)
+}
+
+pub fn FromContainerId(ContainerId: FIoContainerId) -> Self
+{
+    let ChunkIndex = 0;
+    Self::New(ContainerId.Raw(), ChunkIndex, EIoChunkType::ContainerHeader)
+}
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let Id = Ar.ReadFixedBytes::<12>()?;
+
+    // Verify that the chunk type is valid
+    EIoChunkType::FromU8(Id[11])?;
+
+    Ok(Self { Id })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteBytes(&self.Id)?;
+    Ok(())
 }
 
 } // impl FIoChunkId

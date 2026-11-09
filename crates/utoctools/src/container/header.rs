@@ -42,6 +42,12 @@ pub fn New(Version: EIoContainerHeaderVersion, ContainerId: FIoContainerId) -> S
     }
 }
 
+pub fn FromBytes(Bytes: &[u8]) -> Result<Self>
+{
+    let mut Reader = BinaryReader::New(Cursor::new(Bytes))?;
+    Self::Read(&mut Reader)
+}
+
 pub fn GetStoreEntry(&self, PackageId: FPackageId) -> Option<&FFilePackageStoreEntry>
 {
     self.Packages.Get(PackageId)

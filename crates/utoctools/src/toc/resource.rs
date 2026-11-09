@@ -1,5 +1,7 @@
 use std::collections::HashMap;
-use std::io::{Read, Seek, Write};
+use std::fs::File;
+use std::io::{BufReader, Read, Seek, Write};
+use std::path::Path;
 use anyhow::{Result, Context};
 use crate::io::{AesKey, BinaryReader, BinaryWriter, CompressionMethod};
 use crate::toc::{FIoStoreTocCompressedBlockEntry, FIoDirectoryIndexResource, FIoOffsetAndLength};
@@ -51,6 +53,13 @@ impl FIoStoreTocResource
 pub fn New() -> Self
 {
     Self::default()
+}
+
+pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+{
+    let File = File::open(Path)?;
+    let mut Reader = BinaryReader::New(BufReader::new(File))?;
+    Self::Read(&mut Reader, AesKeys)
 }
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
