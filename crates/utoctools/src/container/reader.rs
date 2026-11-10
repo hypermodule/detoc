@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use crate::io::AesKey;
 use crate::toc::{FIoStoreTocResource, TocEntryIndex};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader, FilePool};
@@ -59,7 +59,64 @@ fn OpenDirectory(Dir: &Path, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
     Ok(Self { Containers })
 }
 
-// TODO
+pub fn ReadChunk(&self, ChunkId: FIoChunkId) -> Result<Vec<u8>>
+{
+    for Container in &self.Containers
+    {
+        if let Some(&EntryIndex) = Container.Toc.ChunkIdMap.get(&ChunkId)
+        {
+            return Container.ReadChunkByIndex(EntryIndex);
+        }
+    }
+
+    bail!("Chunk {:?} not found in any container", ChunkId)
+}
+
+/// All chunks across all mounted containers (including overridden duplicates)
+pub fn ChunksAll(&self) -> impl Iterator<Item = FChunkInfo<'_>>
+{
+    self.Containers.iter().flat_map(FIoStoreContainer::Chunks)
+}
+
+/// Unique chunks across all mounted containers (highest-priority container wins)
+pub fn Chunks(&self) -> impl Iterator<Item = FChunkInfo<'_>>
+{
+    let mut Seen = HashSet::new();
+    self.ChunksAll().filter(move |Chunk| Seen.insert(Chunk.Id()))
+}
+
+/// All packages across all mounted containers (including overridden duplicates)
+pub fn PackagesAll(&self) -> impl Iterator<Item = FPackageInfo<'_>>
+{
+    self.Containers.iter().flat_map(FIoStoreContainer::Packages)
+}
+
+/// Unique packages across all mounted containers (highest-priority container wins)
+pub fn Packages(&self) -> impl Iterator<Item = FPackageInfo<'_>>
+{
+    let mut Seen = HashSet::new();
+    self.PackagesAll().filter(move |Package| Seen.insert(Package.Id))
+}
+
+pub fn PackageStoreEntry(&self, PackageId: FPackageId) -> Option<&FFilePackageStoreEntry>
+{
+    self.Containers.iter().find_map(|Container| Container.PackageStoreEntry(PackageId))
+}
+
+pub fn LookupPackageRedirect(&self, SourcePackageId: FPackageId) -> Option<FPackageId>
+{
+    self.Containers.iter().find_map(|Container| Container.LookupPackageRedirect(SourcePackageId))
+}
+
+pub fn HasChunk(&self, ChunkId: FIoChunkId) -> bool
+{
+    self.Containers.iter().any(|Container| Container.HasChunk(ChunkId))
+}
+
+pub fn ChunkPath(&self, ChunkId: FIoChunkId) -> Option<String>
+{
+    self.Containers.iter().find_map(|Container| Container.ChunkPath(ChunkId))
+}
 
 } // impl FIoStoreEnvironment
 
@@ -90,7 +147,7 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, AesKeys: &HashMap<FGuid, AesKey>) -> Res
         .to_string_lossy()
         .into_owned();
 
-    let Toc = FIoStoreTocResource::ReadFromFile(&TocPath, AesKeys)?;
+    let Toc = FIoStoreTocResource::ReadFromFile(TocPath, AesKeys)?;
 
     let Cas = FilePool::New(TocPath.with_extension("ucas"), rayon::max_num_threads())?;
 
@@ -112,7 +169,10 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, AesKeys: &HashMap<FGuid, AesKey>) -> Res
 pub fn ReadChunkByIndex(&self, EntryIndex: TocEntryIndex) -> Result<Vec<u8>>
 {
     let mut CasFile = self.Cas.Acquire()?;
-    self.Toc.ReadChunk(CasFile.Reader(), EntryIndex)
+
+    self.Toc
+        .ReadChunk(CasFile.Reader(), EntryIndex)
+        .with_context(|| format!("Failed to read chunk {} from container {:?}", EntryIndex, self.Name))
 }
 
 pub fn ReadChunk(&self, ChunkId: FIoChunkId) -> Result<Vec<u8>>
