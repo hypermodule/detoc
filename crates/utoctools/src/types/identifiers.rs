@@ -373,10 +373,10 @@ Tests
 #[cfg(test)]
 mod Tests
 {
-    use super::*;
-    use rstest::rstest;
+use super::*;
+use rstest::rstest;
 
-    #[rstest]
+#[rstest]
 #[case("", 0x9AE16A3B2F90404F)]
 #[case("/Game/Props/Barrel", 0xFC0E239887BEC96A)]
 #[case("/game/props/barrel", 0xFC0E239887BEC96A)]
