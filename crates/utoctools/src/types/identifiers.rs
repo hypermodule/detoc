@@ -106,11 +106,11 @@ pub struct FIoChunkHash([u8; 32]);
 impl FIoChunkHash
 {
 
-pub fn FromBytes<const N: usize>(Bytes: [u8; N]) -> Self
+pub fn FromBytes<const N: usize>(Bytes: &[u8; N]) -> Self
 {
     const { assert!(N == 20 || N == 32, "FIoChunkHash length must be 20 or 32 bytes") };
     let mut Data = [0u8; 32];
-    Data[..N].copy_from_slice(&Bytes);
+    Data[..N].copy_from_slice(Bytes);
     Self(Data)
 }
 
@@ -118,6 +118,13 @@ pub fn AsBytes<const N: usize>(&self) -> &[u8; N]
 {
     const { assert!(N == 20 || N == 32, "FIoChunkHash length must be 20 or 32 bytes") };
     self.0[..N].try_into().unwrap()
+}
+    
+pub fn FromBlake3(Hash: &[u8; 32]) -> Self
+{
+    let mut Data = [0u8; 32];
+    Data[..20].copy_from_slice(&Hash[0..20]);
+    Self(Data)
 }
 
 } // impl FIoChunkHash
@@ -148,7 +155,12 @@ pub fn FromName(Name: &str) -> Self
 {
     Self(HashPackageName(Name))
 }
-
+    
+pub fn FromRaw(Raw: u64) -> Self
+{
+    Self(Raw)
+}
+    
 pub fn Raw(&self) -> u64
 {
     self.0
@@ -183,6 +195,11 @@ impl FIoContainerId
 pub fn FromName(Name: &str) -> Self
 {
     Self(HashPackageName(Name))
+}
+
+pub fn FromRaw(Raw: u64) -> Self
+{
+    Self(Raw)
 }
 
 pub fn Raw(&self) -> u64
@@ -243,9 +260,7 @@ pub fn ChunkType(&self) -> EIoChunkType
 
 pub fn PackageId(&self) -> FPackageId
 {
-    let mut Bytes = [0u8; 8];
-    Bytes.copy_from_slice(&self.Id[0..8]);
-    FPackageId(u64::from_le_bytes(Bytes))
+    FPackageId::FromRaw(self.ChunkId())
 }
 
 pub fn FromPackageId(PackageId: FPackageId, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self

@@ -319,8 +319,8 @@ FIoStoreTocEntryMeta
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FIoStoreTocEntryMeta
 {
-    ChunkHash: FIoChunkHash,
-    Flags: FIoStoreTocEntryMetaFlags,
+    pub ChunkHash: FIoChunkHash,
+    pub Flags: FIoStoreTocEntryMetaFlags,
 }
 
 impl FIoStoreTocEntryMeta
@@ -336,7 +336,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, Version: EIoStoreTocVersio
     if Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
     {
         let HashBytes = Ar.ReadFixedBytes::<20>()?;
-        let ChunkHash = FIoChunkHash::FromBytes(HashBytes);
+        let ChunkHash = FIoChunkHash::FromBytes(&HashBytes);
         let Flags = FIoStoreTocEntryMetaFlags::Read(Ar)?;
         Ar.ReadFixedBytes::<3>()?; // Padding
 
@@ -345,7 +345,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, Version: EIoStoreTocVersio
     else
     {
         let HashBytes = Ar.ReadFixedBytes::<32>()?;
-        let ChunkHash = FIoChunkHash::FromBytes(HashBytes);
+        let ChunkHash = FIoChunkHash::FromBytes(&HashBytes);
         let Flags = FIoStoreTocEntryMetaFlags::Read(Ar)?;
 
         Ok(Self { ChunkHash, Flags })

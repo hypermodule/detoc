@@ -309,14 +309,14 @@ pub fn Read<R: Read + Seek>(
     for _ in 0..TocEntryCount
     {
         let Hash = Ar.ReadFixedBytes::<20>()?;
-        ChunkMetas.push(FIoChunkHash::FromBytes(Hash));
+        ChunkMetas.push(FIoChunkHash::FromBytes(&Hash));
     }
 
     let mut CompressedBlockMetas = Vec::with_capacity(TocCompressedBlockEntryCount as usize);
     for _ in 0..TocCompressedBlockEntryCount
     {
         let Hash = Ar.ReadFixedBytes::<20>()?;
-        CompressedBlockMetas.push(FIoChunkHash::FromBytes(Hash));
+        CompressedBlockMetas.push(FIoChunkHash::FromBytes(&Hash));
     }
 
     Ok(Self { ChunkMetas, CompressedBlockMetas })

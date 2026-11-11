@@ -48,6 +48,15 @@ pub fn FromBytes(Bytes: &[u8]) -> Result<Self>
     Self::Read(&mut Reader)
 }
 
+pub fn ToBytes(&self) -> Result<Vec<u8>>
+{
+    let mut Buffer = Vec::new();
+    let mut Writer = BinaryWriter::New(Cursor::new(&mut Buffer));
+    self.Write(&mut Writer)?;
+    Buffer.resize(Buffer.len().next_multiple_of(16), 0); // Align for AES?
+    Ok(Buffer)
+}
+
 pub fn GetStoreEntry(&self, PackageId: FPackageId) -> Option<&FFilePackageStoreEntry>
 {
     self.Packages.Get(PackageId)

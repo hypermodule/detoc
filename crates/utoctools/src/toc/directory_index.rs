@@ -28,13 +28,11 @@ pub struct FIoDirectoryIndexResource
 impl FIoDirectoryIndexResource
 {
 
-pub fn New(MountPoint: &str) -> Self
+pub fn New(MountPoint: &str) -> Self // TODO: Unused
 {
-    Self
-    {
-        MountPoint: MountPoint.to_string(),
-        ..Self::default()
-    }
+    let mut DirectoryIndex = Self::default();
+    DirectoryIndex.SetMountPoint(MountPoint);
+    DirectoryIndex
 }
     
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
@@ -92,7 +90,13 @@ pub fn MountPoint(&self) -> &str
 
 pub fn SetMountPoint(&mut self, MountPoint: &str)
 {
-    self.MountPoint = MountPoint.to_string();
+    self.MountPoint.clear();
+    self.MountPoint.push_str(MountPoint);
+    
+    if !self.MountPoint.is_empty() && !self.MountPoint.ends_with('/')
+    {
+        self.MountPoint.push('/');
+    }
 }
 
 pub fn ForEachFile<F>(&self, mut Visitor: F)
