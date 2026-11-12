@@ -53,7 +53,6 @@ pub fn ToBytes(&self) -> Result<Vec<u8>>
     let mut Buffer = Vec::new();
     let mut Writer = BinaryWriter::New(Cursor::new(&mut Buffer));
     self.Write(&mut Writer)?;
-    Buffer.resize(Buffer.len().next_multiple_of(16), 0); // Align for AES?
     Ok(Buffer)
 }
 
@@ -572,3 +571,37 @@ where
 }
 
 } // impl<W: Write + Seek> BinaryWriter<W>
+
+/*
+================
+Tests
+================
+*/
+
+#[cfg(test)]
+mod Tests
+{
+use std::fs;
+use super::*;
+use rstest::rstest;
+
+#[rstest]
+#[case("tests/UE5_0/ContainerHeader_1.bin")]
+#[case("tests/UE5_2/ContainerHeader_1.bin")]
+#[case("tests/UE5_3/ContainerHeader_1.bin")]
+#[case("tests/UE5_4/ContainerHeader_1.bin")]
+#[case("tests/UE5_5/ContainerHeader_1.bin")]
+#[case("tests/UE5_6/ContainerHeader_1.bin")]
+#[case("tests/UE5_7/ContainerHeader_1.bin")]
+fn TestContainerHeaderRoundTrip(#[case] ContainerHeaderPath: &str) -> Result<()>
+{
+    let OriginalContainerHeaderBytes = fs::read(ContainerHeaderPath)?;
+    let Header = FIoContainerHeader::FromBytes(&OriginalContainerHeaderBytes)?;
+    let NewContainerHeaderBytes = Header.ToBytes()?;
+
+    assert_eq!(OriginalContainerHeaderBytes, NewContainerHeaderBytes);
+
+    Ok(())
+}
+
+} // mod Tests
