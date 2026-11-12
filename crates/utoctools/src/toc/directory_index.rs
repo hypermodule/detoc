@@ -28,7 +28,7 @@ pub struct FIoDirectoryIndexResource
 impl FIoDirectoryIndexResource
 {
 
-pub fn New(MountPoint: &str) -> Self // TODO: Unused
+pub fn New(MountPoint: &str) -> Self
 {
     let mut DirectoryIndex = Self::default();
     DirectoryIndex.SetMountPoint(MountPoint);

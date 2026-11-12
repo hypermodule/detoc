@@ -3,6 +3,7 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, Write};
 use std::path::Path;
 use anyhow::{Result, Context};
+use blake3::Hasher as Blake3;
 use crate::io::{AesKey, BinaryReader, BinaryWriter, CompressionMethod};
 use crate::toc::{FIoStoreTocCompressedBlockEntry, FIoDirectoryIndexResource, FIoOffsetAndLength};
 use crate::toc::{FIoStoreTocEntryMeta, FIoStoreTocHeader, EIoContainerFlags};
@@ -50,9 +51,66 @@ pub struct FIoStoreTocResource
 impl FIoStoreTocResource
 {
 
-pub fn New() -> Self
+pub const DEFAULT_BLOCK_SIZE: u32 = 0x10000; // 64 KiB
+
+pub const DEFAULT_MOUNT_POINT: &str = "../../../";
+
+pub fn New(Version: EIoStoreTocVersion, ContainerId: FIoContainerId, MountPoint: &str) -> Self
 {
-    Self::default()
+    Self
+    {
+        Version,
+        ContainerId,
+        CompressionBlockSize: Self::DEFAULT_BLOCK_SIZE,
+        PartitionCount: 1,
+        PartitionSize: u64::MAX,
+        DirectoryIndex: FIoDirectoryIndexResource::New(MountPoint),
+        ..Default::default()
+    }
+}
+
+pub fn HashContainerContents(&self) -> FIoContainerId
+{
+    let mut Hasher = Blake3::new();
+    Hasher.update(&self.ContainerId.Raw().to_le_bytes());
+
+    for Meta in &self.ChunkMetas
+    {
+        Hasher.update(Meta.ChunkHash.AsBytes::<20>());
+    }
+
+    let mut ContentHash = [0u8; 8];
+    Hasher.finalize_xof().fill(&mut ContentHash);
+    FIoContainerId::FromRaw(u64::from_le_bytes(ContentHash))
+}
+
+pub fn AddChunkEntry(
+    &mut self,
+    ChunkId: FIoChunkId,
+    OffsetAndLength: FIoOffsetAndLength,
+    Meta: FIoStoreTocEntryMeta,
+    Path: Option<&str>
+) -> Result<TocEntryIndex>
+{
+    let EntryIndex = self.ChunkIds.len();
+
+    if let Some(Path) = Path
+    {
+        let MountPoint = self.DirectoryIndex.MountPoint();
+        let RelPath = Path
+            .strip_prefix(MountPoint)
+            .with_context(|| format!("Path {} does not start with mount point {}", Path, MountPoint))?;
+
+        self.DirectoryIndex.AddFile(RelPath, EntryIndex.try_into()?);
+        self.FileMap.insert(EntryIndex, RelPath.to_string());
+    }
+
+    self.ChunkIds.push(ChunkId);
+    self.ChunkOffsetLengths.push(OffsetAndLength);
+    self.ChunkMetas.push(Meta);
+    self.ChunkIdMap.insert(ChunkId, EntryIndex);
+
+    Ok(EntryIndex)
 }
 
 pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
@@ -60,6 +118,35 @@ pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, AesKey>) -
     let File = File::open(Path)?;
     let mut Reader = BinaryReader::New(BufReader::new(File))?;
     Self::Read(&mut Reader, AesKeys)
+}
+
+pub fn MountedPath(&self, ChunkId: &FIoChunkId) -> Option<String>
+{
+    let Index = self.ChunkIdMap.get(ChunkId)?;
+    let Path = self.FileMap.get(Index)?;
+    let MountPoint = self.DirectoryIndex.MountPoint();
+
+    let mut Result = String::with_capacity(MountPoint.len() + Path.len() + 1);
+    Result.push_str(MountPoint);
+    if !Result.is_empty() && !Result.ends_with('/')
+    {
+        Result.push('/');
+    }
+    Result.push_str(Path);
+
+    Some(Result)
+}
+
+pub fn CompressionMethod(&self, CompressionMethodIndex: usize) -> Option<CompressionMethod>
+{
+    if CompressionMethodIndex == 0
+    {
+        None
+    }
+    else
+    {
+        Some(self.CompressionMethods[CompressionMethodIndex - 1])
+    }
 }
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
@@ -220,35 +307,6 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
     // We don't write on-demand metadata here because we only support EIoContainerFlags::Indexed
 
     Ok(())
-}
-
-pub fn MountedPath(&self, ChunkId: &FIoChunkId) -> Option<String>
-{
-    let Index = self.ChunkIdMap.get(ChunkId)?;
-    let Path = self.FileMap.get(Index)?;
-    let MountPoint = self.DirectoryIndex.MountPoint();
-
-    let mut Result = String::with_capacity(MountPoint.len() + Path.len() + 1);
-    Result.push_str(MountPoint);
-    if !Result.is_empty() && !Result.ends_with('/')
-    {
-        Result.push('/');
-    }
-    Result.push_str(Path);
-
-    Some(Result)
-}
-
-pub fn CompressionMethod(&self, CompressionMethodIndex: usize) -> Option<CompressionMethod>
-{
-    if CompressionMethodIndex == 0
-    {
-        None
-    }
-    else
-    {
-        Some(self.CompressionMethods[CompressionMethodIndex - 1])
-    }
 }
 
 } // impl FIoStoreTocResource
