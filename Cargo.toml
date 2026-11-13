@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/utoctools",
-    "crates/utoctools_cli",
+    "crates/detoc",
+    "crates/detoc_cli",
 ]
 
 [workspace.package]
@@ -11,7 +11,7 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-utoctools = { path = "crates/utoctools" }
+detoc = { path = "crates/detoc" }
 clap = { version = "4.5", features = ["derive"] }
 anyhow = "1.0"
 byteorder = "1.5.0"
