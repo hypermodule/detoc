@@ -12,3 +12,4 @@ path = "src/main.rs"
 detoc.workspace = true
 clap.workspace = true
 anyhow.workspace = true
+hex.workspace = true

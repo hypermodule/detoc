@@ -260,6 +260,20 @@ pub fn Hash(&self) -> &'a FIoChunkHash
     self.Container.Toc.ChunkMetas[self.EntryIndex].ChunkHash()
 }
 
+pub fn HashBytes(&self) -> &[u8]
+{
+    let Hash = self.Hash();
+
+    if self.Container.Toc.Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
+    {
+        Hash.AsBytes::<20>()
+    }
+    else
+    {
+        Hash.AsBytes::<32>()
+    }
+}
+
 pub fn Path(&self) -> Option<String>
 {
     self.Container.ChunkPath(self.Id())

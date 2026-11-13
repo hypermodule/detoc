@@ -344,6 +344,27 @@ pub fn FromU8(Value: u8) -> Result<Self>
     }
 }
 
+pub fn ToString(&self) -> &'static str
+{
+    match self
+    {
+        EIoChunkType::Invalid              => "Invalid",
+        EIoChunkType::ExportBundleData     => "ExportBundleData",
+        EIoChunkType::BulkData             => "BulkData",
+        EIoChunkType::OptionalBulkData     => "OptionalBulkData",
+        EIoChunkType::MemoryMappedBulkData => "MemoryMappedBulkData",
+        EIoChunkType::ScriptObjects        => "ScriptObjects",
+        EIoChunkType::ContainerHeader      => "ContainerHeader",
+        EIoChunkType::ExternalFile         => "ExternalFile",
+        EIoChunkType::ShaderCodeLibrary    => "ShaderCodeLibrary",
+        EIoChunkType::ShaderCode           => "ShaderCode",
+        EIoChunkType::PackageStoreEntry    => "PackageStoreEntry",
+        EIoChunkType::DerivedData          => "DerivedData",
+        EIoChunkType::EditorDerivedData    => "EditorDerivedData",
+        EIoChunkType::PackageResource      => "PackageResource",
+    }
+}
+
 } // impl EIoChunkType
 
 /*
