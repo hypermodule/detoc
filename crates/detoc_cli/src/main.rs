@@ -1,3 +1,73 @@
-fn main() {
-    println!("Hello, world!");
+#![allow(non_snake_case, non_upper_case_globals)]
+
+mod commands;
+
+use std::collections::HashMap;
+use std::io::{self, BufWriter, Write};
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use detoc::io::AesKey;
+use detoc::types::FGuid;
+use detoc::container::FIoStoreEnvironment;
+
+#[derive(Parser, Debug)]
+#[command(name = "detoc", version)]
+pub struct CliArgs
+{
+    #[arg(short = 'a', long = "aes-key", global = true, value_parser = ParseAesKey)]
+    pub AesKey: Option<AesKey>,
+
+    #[command(subcommand)]
+    pub Command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Command
+{
+    /// Show container info
+    #[command(name = "info")]
+    Info(commands::info::InfoArgs),
+
+    /// List chunks in .utoc or directory
+    #[command(name = "list")]
+    List(commands::list::ListArgs),
+}
+
+fn ParseAesKey(Value: &str) -> Result<AesKey>
+{
+    AesKey::FromHexString(Value)
+}
+
+fn main() -> Result<()>
+{
+    let Args = CliArgs::parse();
+
+    // TODO: Add support for multiple keys
+    let mut AesKeys = HashMap::new();
+    if let Some(Key) = Args.AesKey
+    {
+        AesKeys.insert(FGuid::default(), Key);
+    }
+
+    let Stdout = io::stdout();
+    let mut Out = BufWriter::new(Stdout.lock());
+
+    match Args.Command
+    {
+        Command::Info(InfoArgs) =>
+        {
+            let bIsDirectory = InfoArgs.Path.is_dir();
+            let Env = FIoStoreEnvironment::Open(&InfoArgs.Path, &AesKeys)?;
+            commands::info::Run(&Env, bIsDirectory, &mut Out)?;
+        }
+        Command::List(ListArgs) =>
+        {
+            let Env = FIoStoreEnvironment::Open(&ListArgs.Utoc, &AesKeys)?;
+            commands::list::Run(&Env, &ListArgs, &mut Out)?;
+        }
+    }
+
+    Out.flush()?;
+
+    Ok(())
 }

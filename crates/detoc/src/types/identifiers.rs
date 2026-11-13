@@ -252,6 +252,11 @@ pub fn ChunkId(&self) -> u64
     u64::from_le_bytes(ChunkIdBytes)
 }
 
+pub fn AsBytes(&self) -> &[u8; 12]
+{
+    &self.Id
+}
+
 pub fn ChunkType(&self) -> EIoChunkType
 {
     // Safe to unwrap because construction ensures that self.Id[11] is valid
