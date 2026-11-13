@@ -36,6 +36,8 @@ pub fn PrintContainerInfo(Container: &FIoStoreContainer, Depth: usize, Out: &mut
     let Indent = "  ".repeat(Depth);
     let ChildIndent = "  ".repeat(Depth + 1);
 
+    // TODO: Format ContainerId as 0x<HEX> and show toc version number
+
     writeln!(Out, "{}{}", Indent, Container.Name)?;
     writeln!(Out, "{}container_id: {:x?}", ChildIndent, Container.Toc.ContainerId)?;
     writeln!(Out, "{}container_flags: {:?}", ChildIndent, Container.Toc.ContainerFlags)?;
