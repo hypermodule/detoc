@@ -1,9 +1,11 @@
+use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::io::{Read, Seek, Write};
 use anyhow::{Result, bail};
 use hex::ToHex;
 use crate::io::{BinaryReader, BinaryWriter};
 use crate::common::hashing::CityHashUtf16IgnoreAsciiCase;
+
 /*
 ================
 FGuid
@@ -37,9 +39,7 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
     Ar.WriteU32(self.A)?;
     Ar.WriteU32(self.B)?;
     Ar.WriteU32(self.C)?;
-    Ar.WriteU32(self.D)?;
-
-    Ok(())
+    Ar.WriteU32(self.D)
 }
 
 } // impl FGuid
@@ -145,7 +145,7 @@ FPackageId
 ================
 */
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct FPackageId(u64);
 
 impl FPackageId
@@ -174,8 +174,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
-    Ar.WriteU64(self.0)?;
-    Ok(())
+    Ar.WriteU64(self.0)
 }
 
 } // impl FPackageId
@@ -215,8 +214,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
-    Ar.WriteU64(self.0)?;
-    Ok(())
+    Ar.WriteU64(self.0)
 }
 
 } // impl FIoContainerId
@@ -291,8 +289,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
-    Ar.WriteBytes(&self.Id)?;
-    Ok(())
+    Ar.WriteBytes(&self.Id)
 }
 
 } // impl FIoChunkId
@@ -369,6 +366,74 @@ pub fn ToString(&self) -> &'static str
 
 /*
 ================
+FPackageIndex
+================
+*/
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum FPackageIndex
+{
+    Null,
+    Import(u32),
+    Export(u32),
+}
+
+impl FPackageIndex
+{
+    
+pub const SIZE: usize = 4; // Serialized as a single i32
+
+pub fn NewNull() -> Self
+{
+    FPackageIndex::Null
+}
+
+pub fn NewImport(ImportIndex: u32) -> Self
+{
+    FPackageIndex::Import(ImportIndex)
+}
+
+pub fn NewExport(ExportIndex: u32) -> Self
+{
+    FPackageIndex::Export(ExportIndex)
+}
+
+pub fn FromRaw(Value: i32) -> Self
+{
+    match Value.cmp(&0)
+    {
+        Ordering::Equal => FPackageIndex::Null,
+        Ordering::Less => FPackageIndex::Import((-Value - 1) as u32),
+        Ordering::Greater => FPackageIndex::Export((Value - 1) as u32),
+    }
+}
+
+pub fn ToRaw(&self) -> i32
+{
+    match self
+    {
+        FPackageIndex::Null => 0,
+        FPackageIndex::Import(Index) => -(*Index as i32) - 1,
+        FPackageIndex::Export(Index) => *Index as i32 + 1,
+    }
+}
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let PackageIndex = Ar.ReadI32()?;
+    Ok(FPackageIndex::FromRaw(PackageIndex))
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    let PackageIndex = self.ToRaw();
+    Ar.WriteI32(PackageIndex)
+}
+
+} // impl FPackageIndex
+
+/*
+================
 Tests
 ================
 */
@@ -376,6 +441,7 @@ Tests
 #[cfg(test)]
 mod Tests
 {
+
 use super::*;
 use rstest::rstest;
 

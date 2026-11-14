@@ -258,7 +258,7 @@ FMappedName
 ================
 */
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct FMappedName
 {
     Index: u32,
@@ -269,14 +269,16 @@ pub struct FMappedName
 impl FMappedName
 {
 
-const IndexBits: u32 = 30;
-const IndexMask: u32 = (1 << Self::IndexBits) - 1;
-const TypeMask: u32 = !Self::IndexMask;
-const TypeShift: u32 = Self::IndexBits;
+pub const SIZE: usize = 4 + 4; // Serialized as just two u32!
+    
+const INDEX_BITS: u32 = 30;
+const INDEX_MASK: u32 = (1 << Self::INDEX_BITS) - 1;
+const TYPE_MASK: u32 = !Self::INDEX_MASK;
+const TYPE_SHIFT: u32 = Self::INDEX_BITS;
 
 pub fn New(Index: u32, Type: EMappedNameType, Number: u32) -> Self
 {
-    assert!(Index <= Self::IndexMask, "FMappedName index {Index} exceeds 30-bit maximum ({})", Self::IndexMask);
+    assert!(Index <= Self::INDEX_MASK, "FMappedName index {Index} exceeds 30-bit maximum ({})", Self::INDEX_MASK);
 
     Self { Index, Type, Number }
 }
@@ -296,8 +298,8 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     let IndexAndType = Ar.ReadU32()?;
     let Number = Ar.ReadU32()?;
 
-    let Index = IndexAndType & Self::IndexMask;
-    let RawType = (IndexAndType & Self::TypeMask) >> Self::TypeShift;
+    let Index = IndexAndType & Self::INDEX_MASK;
+    let RawType = (IndexAndType & Self::TYPE_MASK) >> Self::TYPE_SHIFT;
     let Type = EMappedNameType::FromU32(RawType)?;
 
     Ok(Self { Index, Type, Number })
@@ -305,7 +307,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
-    let IndexAndType = self.Index | ((self.Type as u32) << Self::TypeShift);
+    let IndexAndType = self.Index | ((self.Type as u32) << Self::TYPE_SHIFT);
 
     Ar.WriteU32(IndexAndType)?;
     Ar.WriteU32(self.Number)?;

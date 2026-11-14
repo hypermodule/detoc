@@ -112,13 +112,14 @@ EZenPackageVersion
 */
 
 #[repr(u32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum EZenPackageVersion
 {
-    Initial,
-    DataResourceTable,
-    ImportedPackageNames,
-    ExportDependencies,
+    #[default]
+    Initial              = 0,
+    DataResourceTable    = 1,
+    ImportedPackageNames = 2,
+    ExportDependencies   = 3,
 }
 
 impl EZenPackageVersion
@@ -148,6 +149,23 @@ pub fn Infer(PackageFileVersion: FPackageFileVersion, ContainerHeaderVersion: EI
     }
 }
 
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    match Ar.ReadU32()?
+    {
+        0 => Ok(EZenPackageVersion::Initial),
+        1 => Ok(EZenPackageVersion::DataResourceTable),
+        2 => Ok(EZenPackageVersion::ImportedPackageNames),
+        3 => Ok(EZenPackageVersion::ExportDependencies),
+        Unknown => bail!("Unsupported EZenPackageVersion: {Unknown}"),
+    }
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    Ar.WriteU32(*self as u32)
+}
+
 } // impl EZenPackageVersion
 
 /*
@@ -156,7 +174,7 @@ FPackageFileVersion
 ================
 */
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FPackageFileVersion
 {
     pub FileVersionUE4: i32,
@@ -243,6 +261,7 @@ FCustomVersion
 ================
 */
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FCustomVersion
 {
     pub Key: FGuid,
