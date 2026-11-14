@@ -24,7 +24,7 @@ pub struct CliArgs
 #[derive(Subcommand, Debug)]
 pub enum Command
 {
-    /// Show container info
+    /// Show info for .utoc (or directory of .utoc files)
     #[command(name = "info")]
     Info(commands::info::InfoArgs),
 

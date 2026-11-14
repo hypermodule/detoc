@@ -36,23 +36,21 @@ pub fn PrintContainerInfo(Container: &FIoStoreContainer, Depth: usize, Out: &mut
     let Indent = "  ".repeat(Depth);
     let ChildIndent = "  ".repeat(Depth + 1);
 
-    // TODO: Format ContainerId as 0x<HEX> and show toc version number
-
     writeln!(Out, "{}{}", Indent, Container.Name)?;
-    writeln!(Out, "{}container_id: {:x?}", ChildIndent, Container.Toc.ContainerId)?;
-    writeln!(Out, "{}container_flags: {:?}", ChildIndent, Container.Toc.ContainerFlags)?;
-    writeln!(Out, "{}version: {:?}", ChildIndent, Container.Toc.Version)?;
+    writeln!(Out, "{}ContainerId: 0x{:X}", ChildIndent, Container.Toc.ContainerId.Raw())?;
+    writeln!(Out, "{}ContainerFlags: {:?}", ChildIndent, Container.Toc.ContainerFlags)?;
+    writeln!(Out, "{}Version: {} ({:?})", ChildIndent, Container.Toc.Version as u8, Container.Toc.Version)?;
 
     let MountPoint = Container.Toc.DirectoryIndex.MountPoint();
     if !MountPoint.is_empty()
     {
-        writeln!(Out, "{}mount_point: {}", ChildIndent, MountPoint)?;
+        writeln!(Out, "{}MountPoint: {}", ChildIndent, MountPoint)?;
     }
 
-    writeln!(Out, "{}chunks: {}", ChildIndent, Container.Toc.ChunkIds.len())?;
-    writeln!(Out, "{}packages: {}", ChildIndent, Container.Packages().count())?;
-    writeln!(Out, "{}container_header_version: {:?}", ChildIndent, Container.ContainerHeaderVersion())?;
-    writeln!(Out, "{}compression_methods: {:?}", ChildIndent, Container.Toc.CompressionMethods)?;
+    writeln!(Out, "{}Chunks: {}", ChildIndent, Container.Toc.ChunkIds.len())?;
+    writeln!(Out, "{}Packages: {}", ChildIndent, Container.Packages().count())?;
+    writeln!(Out, "{}ContainerHeaderVersion: {:?}", ChildIndent, Container.ContainerHeaderVersion())?;
+    writeln!(Out, "{}CompressionMethods: {:?}", ChildIndent, Container.Toc.CompressionMethods)?;
 
     Ok(())
 }
