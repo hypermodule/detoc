@@ -582,8 +582,8 @@ Tests
 mod Tests
 {
 use std::fs;
-use super::*;
 use rstest::rstest;
+use super::*;
 
 #[rstest]
 #[case("tests/UE5_0/ContainerHeader_1.bin")]

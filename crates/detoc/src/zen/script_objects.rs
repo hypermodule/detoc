@@ -1,7 +1,89 @@
+use std::collections::HashMap;
 use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result};
 use crate::io::{BinaryReader, BinaryWriter};
+use crate::types::{EMappedNameType, FMappedName, FNameMap};
 use crate::types::hashing::CityHashUtf16WithAsciiMapper;
+
+/*
+================
+ZenScriptObjects
+================
+*/
+
+#[derive(Debug, Clone)]
+pub struct ZenScriptObjects
+{
+    pub GlobalNameMap: FNameMap,
+    pub ScriptObjects: Vec<FScriptObjectEntry>,
+    pub ScriptObjectLookup: HashMap<FPackageObjectIndex, FScriptObjectEntry>,
+}
+
+impl ZenScriptObjects
+{
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let GlobalNameMap = FNameMap::Read(Ar, EMappedNameType::Global)?;
+    let ScriptObjects = Ar.ReadTArray(FScriptObjectEntry::Read)?;
+
+    let ScriptObjectLookup = ScriptObjects
+        .iter()
+        .map(|ScriptObject| (ScriptObject.GlobalIndex, ScriptObject.clone()))
+        .collect();
+
+    Ok(Self { GlobalNameMap, ScriptObjects, ScriptObjectLookup })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    self.GlobalNameMap.Write(Ar)?;
+    Ar.WriteTArray(&self.ScriptObjects, FScriptObjectEntry::Write)?;
+
+    Ok(())
+}
+
+} // impl ZenScriptObjects
+
+/*
+================
+FScriptObjectEntry
+================
+*/
+
+#[derive(Debug, Clone)]
+pub struct FScriptObjectEntry
+{
+    pub ObjectName: FMappedName,
+    pub GlobalIndex: FPackageObjectIndex,
+    pub OuterIndex: FPackageObjectIndex,
+    pub CdoClassIndex: FPackageObjectIndex,
+}
+
+impl FScriptObjectEntry
+{
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let ObjectName = FMappedName::Read(Ar)?;
+    let GlobalIndex = FPackageObjectIndex::Read(Ar)?;
+    let OuterIndex = FPackageObjectIndex::Read(Ar)?;
+    let CdoClassIndex = FPackageObjectIndex::Read(Ar)?;
+
+    Ok(Self { ObjectName, GlobalIndex, OuterIndex, CdoClassIndex })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    self.ObjectName.Write(Ar)?;
+    self.GlobalIndex.Write(Ar)?;
+    self.OuterIndex.Write(Ar)?;
+    self.CdoClassIndex.Write(Ar)?;
+
+    Ok(())
+}
+
+} // impl FScriptObjectEntry
 
 /*
 ================
@@ -46,7 +128,7 @@ pub fn NewPackageImport(ImportedPackageIndex: u32, ImportedPublicExportHashIndex
     Self::PackageImport(ImportRef)
 }
 
-pub fn Null() -> Self
+pub fn NewNull() -> Self
 {
     Self::Null
 }
@@ -55,7 +137,7 @@ pub fn FromObjectPath(ObjectPath: &str) -> Self
 {
     let Hash = CityHashUtf16WithAsciiMapper(ObjectPath, |Byte| match Byte
     {
-       b':' | b'.' => b'/',
+        b':' | b'.' => b'/',
         _ => Byte.to_ascii_lowercase(),
     });
 
@@ -165,8 +247,8 @@ FPackageImportReference
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct FPackageImportReference
 {
-    pub ImportedPackageIndex: u32,
-    pub ImportedPublicExportHashIndex: u32,
+    ImportedPackageIndex: u32,
+    ImportedPublicExportHashIndex: u32,
 }
 
 impl FPackageImportReference
@@ -184,6 +266,16 @@ pub fn New(ImportedPackageIndex: u32, ImportedPublicExportHashIndex: u32) -> Sel
     );
 
     Self { ImportedPackageIndex, ImportedPublicExportHashIndex }
+}
+
+pub fn ImportedPackageIndex(&self) -> u32
+{
+    self.ImportedPackageIndex
+}
+
+pub fn ImportedPublicExportHashIndex(&self) -> u32
+{
+    self.ImportedPublicExportHashIndex
 }
 
 } // impl FPackageImportReference
@@ -221,3 +313,87 @@ pub fn FromU8(Value: u8) -> Result<Self>
 }
 
 } // impl EPackageObjectIndexType
+
+/*
+================
+Tests
+================
+*/
+
+#[cfg(test)]
+mod Tests
+{
+
+use std::fs;
+use std::fs::File;
+use std::io::{BufReader, Cursor};
+use rstest::rstest;
+use crate::io::BinaryReader;
+use super::*;
+
+#[test]
+fn TestCanReadScriptObjectsUE5_3() -> Result<()>
+{
+    let File = File::open("tests/UE5_3/ScriptObjects.bin")?;
+    let mut Reader = BinaryReader::New(BufReader::new(File))?;
+    let ScriptObjects = ZenScriptObjects::Read(&mut Reader)?;
+    assert_eq!(ScriptObjects.ScriptObjects.len(), 30_977);
+
+    Ok(())
+}
+
+#[rstest]
+#[case("tests/UE5_2/ScriptObjects.bin")]
+#[case("tests/UE5_3/ScriptObjects.bin")]
+#[case("tests/UE5_4/ScriptObjects.bin")]
+#[case("tests/UE5_5/ScriptObjects.bin")]
+#[case("tests/UE5_6/ScriptObjects.bin")]
+#[case("tests/UE5_7/ScriptObjects.bin")]
+fn TestScriptObjectsRoundTrip(#[case] ScriptObjectsPath: &str) -> Result<()>
+{
+    let OriginalBytes = fs::read(ScriptObjectsPath)?;
+    let mut Reader = BinaryReader::New(Cursor::new(&OriginalBytes))?;
+    let ScriptObjects = ZenScriptObjects::Read(&mut Reader)?;
+
+    let mut NewBytes = Vec::new();
+    let mut BinaryWriter = BinaryWriter::New(Cursor::new(&mut NewBytes));
+    ScriptObjects.Write(&mut BinaryWriter)?;
+
+    assert_eq!(OriginalBytes, NewBytes);
+
+    Ok(())
+}
+
+#[test]
+fn TestFPackageObjectIndexRoundTripExport() -> Result<()>
+{
+    let PackageObjectIndex = FPackageObjectIndex::NewExport(123);
+    assert_eq!(PackageObjectIndex, FPackageObjectIndex::FromRaw(PackageObjectIndex.ToRaw())?);
+    Ok(())
+}
+
+#[test]
+fn TestFPackageObjectIndexRoundTripScriptImport() -> Result<()>
+{
+    let PackageObjectIndex = FPackageObjectIndex::NewScriptImport(123);
+    assert_eq!(PackageObjectIndex, FPackageObjectIndex::FromRaw(PackageObjectIndex.ToRaw())?);
+    Ok(())
+}
+
+#[test]
+fn TestFPackageObjectIndexRoundTripPackageImport() -> Result<()>
+{
+    let PackageObjectIndex = FPackageObjectIndex::NewPackageImport(123, 456);
+    assert_eq!(PackageObjectIndex, FPackageObjectIndex::FromRaw(PackageObjectIndex.ToRaw())?);
+    Ok(())
+}
+
+#[test]
+fn TestFPackageObjectIndexRoundTripNull() -> Result<()>
+{
+    let PackageObjectIndex = FPackageObjectIndex::NewNull();
+    assert_eq!(PackageObjectIndex, FPackageObjectIndex::FromRaw(PackageObjectIndex.ToRaw())?);
+    Ok(())
+}
+
+} // mod Tests
