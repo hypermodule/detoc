@@ -144,12 +144,6 @@ pub fn FromObjectPath(ObjectPath: &str) -> Self
     Self::NewScriptImport(Hash & Self::INDEX_MASK)
 }
 
-pub fn FromVersePath(VersePath: &str) -> Self
-{
-    let Hash: u64 = cityhasher::hash(VersePath.as_bytes());
-    Self::NewScriptImport(Hash & Self::INDEX_MASK)
-}
-
 pub fn IsNull(&self) -> bool
 {
     matches!(self, Self::Null)

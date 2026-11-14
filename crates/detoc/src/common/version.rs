@@ -121,6 +121,35 @@ pub enum EZenPackageVersion
     ExportDependencies,
 }
 
+impl EZenPackageVersion
+{
+
+pub fn Infer(PackageFileVersion: FPackageFileVersion, ContainerHeaderVersion: EIoContainerHeaderVersion) -> Self
+{
+    // UE 5.0 and 5.1
+    if PackageFileVersion.FileVersionUE5 <=  EUnrealEngineObjectUE5Version::AddSoftObjectPathList as i32
+    {
+        EZenPackageVersion::Initial
+    }
+    else if PackageFileVersion.FileVersionUE5 <= EUnrealEngineObjectUE5Version::DataResources as i32
+    {
+        if ContainerHeaderVersion < EIoContainerHeaderVersion::NoExportInfo // UE 5.2
+        {
+            EZenPackageVersion::DataResourceTable
+        }
+        else // UE 5.3
+        {
+            EZenPackageVersion::ExportDependencies
+        }
+    }
+    else // UE 5.4+
+    {
+        EZenPackageVersion::ExportDependencies
+    }
+}
+
+} // impl EZenPackageVersion
+
 /*
 ================
 FPackageFileVersion
