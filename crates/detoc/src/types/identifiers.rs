@@ -3,7 +3,7 @@ use std::io::{Read, Seek, Write};
 use anyhow::{Result, bail};
 use hex::ToHex;
 use crate::io::{BinaryReader, BinaryWriter};
-
+use crate::types::hashing::CityHashUtf16IgnoreAsciiCase;
 /*
 ================
 FGuid
@@ -153,7 +153,7 @@ impl FPackageId
 
 pub fn FromName(Name: &str) -> Self
 {
-    Self(HashPackageName(Name))
+    Self(CityHashUtf16IgnoreAsciiCase(Name))
 }
     
 pub fn FromRaw(Raw: u64) -> Self
@@ -194,7 +194,7 @@ impl FIoContainerId
 
 pub fn FromName(Name: &str) -> Self
 {
-    Self(HashPackageName(Name))
+    Self(CityHashUtf16IgnoreAsciiCase(Name))
 }
 
 pub fn FromRaw(Raw: u64) -> Self
@@ -369,44 +369,6 @@ pub fn ToString(&self) -> &'static str
 
 /*
 ================
-Hashing
-================
-*/
-
-fn HashPackageName(Value: &str) -> u64
-{
-    const StackBufferSize: usize = 512;
-
-    let Utf16Length = Value.len() * 2;
-
-    // Fast path (no heap allocation)
-    if Utf16Length <= StackBufferSize && Value.is_ascii()
-    {
-        let mut Buffer = [0u8; StackBufferSize];
-
-        let Lower = &mut Buffer[..Utf16Length];
-        let (Pairs, _) = Lower.as_chunks_mut::<2>();
-
-        for (Pair, &Byte) in Pairs.iter_mut().zip(Value.as_bytes())
-        {
-            Pair[0] = Byte.to_ascii_lowercase();
-        }
-
-        return cityhasher::hash(Lower);
-    }
-
-    // General fallback for longer or non-ASCII strings
-    let Bytes: Vec<u8> = Value
-        .to_ascii_lowercase()
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-
-    cityhasher::hash(&Bytes)
-}
-
-/*
-================
 Tests
 ================
 */
@@ -430,16 +392,16 @@ use rstest::rstest;
 #[case("GRUN", 0x9C8F23CDAFE67C3C)]
 #[case("GRÜN", 0xE296DFA681EEA725)]
 #[case("grÜn", 0xE296DFA681EEA725)]
-fn TestHashPackageName(#[case] Name: &str, #[case] ExpectedHash: u64)
+fn TestFPackageIdFromName(#[case] Name: &str, #[case] ExpectedHash: u64)
 {
-    assert_eq!(HashPackageName(Name), ExpectedHash);
+    assert_eq!(FPackageId::FromName(Name), FPackageId(ExpectedHash));
 }
 
 #[test]
 fn TestHashPackageNameLong()
 {
     let LongName = "A".repeat(1000);
-    assert_eq!(HashPackageName(&LongName), 0xFE82776341E43818);
+    assert_eq!(FPackageId::FromName(&LongName), FPackageId(0xFE82776341E43818));
 }
 
 } // mod Tests

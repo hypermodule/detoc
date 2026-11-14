@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result};
 use crate::io::{BinaryReader, BinaryWriter};
+use crate::types::hashing::{CityHashUtf8IgnoreAsciiCase, CityHashUtf16IgnoreAsciiCase};
 
 /*
 ================
@@ -67,14 +68,14 @@ pub fn Store(&mut self, NameWithNumber: &str) -> FMappedName
     // Don't extend name map if Name is already present
     if let Some(&ExistingIndex) = self.NameLookup.get(Name)
     {
-        return FMappedName::Create(ExistingIndex as u32, self.Type, Number);
+        return FMappedName::New(ExistingIndex as u32, self.Type, Number);
     }
 
     let Index = self.Names.len();
     self.Names.push(Name.to_string());
     self.NameLookup.insert(Name.to_string(), Index);
 
-    FMappedName::Create(Index as u32, self.Type, Number)
+    FMappedName::New(Index as u32, self.Type, Number)
 }
 
 pub fn CopyRawNames(&self) -> Vec<String>
@@ -273,13 +274,9 @@ const IndexMask: u32 = (1 << Self::IndexBits) - 1;
 const TypeMask: u32 = !Self::IndexMask;
 const TypeShift: u32 = Self::IndexBits;
 
-pub fn Create(Index: u32, Type: EMappedNameType, Number: u32) -> Self
+pub fn New(Index: u32, Type: EMappedNameType, Number: u32) -> Self
 {
-    assert!(
-        Index <= Self::IndexMask,
-        "FMappedName index {Index} exceeds 30-bit maximum ({})",
-        Self::IndexMask
-    );
+    assert!(Index <= Self::IndexMask, "FMappedName index {Index} exceeds 30-bit maximum ({})", Self::IndexMask);
 
     Self { Index, Type, Number }
 }
@@ -383,38 +380,14 @@ Hashing
 
 fn HashFName(Value: &str) -> u64
 {
-    if !Value.is_ascii()
+    if Value.is_ascii()
     {
-        let mut Bytes = Vec::with_capacity(Value.len() * 2);
-
-        for WideChar in Value.encode_utf16()
-        {
-            let Lower = match u8::try_from(WideChar)
-            {
-                Ok(Byte) => Byte.to_ascii_lowercase().into(),
-                _ => WideChar,
-            };
-
-            Bytes.extend_from_slice(&Lower.to_le_bytes());
-        }
-
-        return cityhasher::hash(&Bytes);
+        CityHashUtf8IgnoreAsciiCase(Value)
     }
-
-    const StackBufferSize: usize = 256;
-
-    // ASCII fast path (no allocation)
-    if Value.len() <= StackBufferSize
+    else
     {
-        let mut Buffer = [0u8; StackBufferSize];
-        let Lower = &mut Buffer[..Value.len()];
-        Lower.copy_from_slice(Value.as_bytes());
-        Lower.make_ascii_lowercase();
-        return cityhasher::hash(Lower);
+        CityHashUtf16IgnoreAsciiCase(Value)
     }
-
-    // ASCII fallback (allocating)
-    cityhasher::hash(Value.to_ascii_lowercase().as_bytes())
 }
 
 /*

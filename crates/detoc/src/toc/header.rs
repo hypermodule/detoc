@@ -229,6 +229,7 @@ pub struct FIoStoreTocCompressedBlockEntry
 
 impl FIoStoreTocCompressedBlockEntry
 {
+
 pub const SIZE: u32 = 12;
 const U40_MAX: u64 = (1 << 40) - 1;
 const U24_MAX: u32 = (1 << 24) - 1;

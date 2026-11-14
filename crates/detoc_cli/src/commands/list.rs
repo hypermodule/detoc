@@ -38,6 +38,7 @@ pub struct ListArgs
     pub bShowStoreEntry: bool,
 }
 
+// TODO: Piping into `head` gives an error?!
 pub fn Run(Env: &FIoStoreEnvironment, Args: &ListArgs, Out: &mut impl Write) -> Result<()>
 {
     if Args.bListAll
