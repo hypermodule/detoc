@@ -7,7 +7,7 @@ use crate::io::BinaryWriter;
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::toc::{FIoOffsetAndLength, FIoStoreTocCompressedBlockEntry, FIoStoreTocEntryMeta};
 use crate::toc::{FIoStoreTocEntryMetaFlags, FIoStoreTocResource};
-use crate::types::{EIoContainerHeaderVersion, EIoStoreTocVersion, FIoChunkHash, FIoChunkId, FIoContainerId, FPackageId};
+use crate::common::{EIoContainerHeaderVersion, EIoStoreTocVersion, FIoChunkHash, FIoChunkId, FIoContainerId, FPackageId};
 
 /*
 ================

@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result};
 use crate::io::{BinaryReader, BinaryWriter};
-use crate::types::{EMappedNameType, FMappedName, FNameMap};
-use crate::types::hashing::CityHashUtf16WithAsciiMapper;
+use crate::common::{EMappedNameType, FMappedName, FNameMap};
+use crate::common::hashing::CityHashUtf16WithAsciiMapper;
 
 /*
 ================

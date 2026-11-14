@@ -3,7 +3,7 @@ use std::io::{Read, Seek, Write};
 use anyhow::{Result, bail};
 use hex::ToHex;
 use crate::io::{BinaryReader, BinaryWriter};
-use crate::types::hashing::CityHashUtf16IgnoreAsciiCase;
+use crate::common::hashing::CityHashUtf16IgnoreAsciiCase;
 /*
 ================
 FGuid

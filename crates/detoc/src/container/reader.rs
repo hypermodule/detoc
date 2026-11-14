@@ -6,8 +6,8 @@ use anyhow::{bail, Context, Result};
 use crate::io::AesKey;
 use crate::toc::{FIoStoreTocResource, TocEntryIndex};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader, FilePool};
-use crate::types::{EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
-use crate::types::{FIoChunkHash, FIoChunkId, FPackageId};
+use crate::common::{EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
+use crate::common::{FIoChunkHash, FIoChunkId, FPackageId};
 
 /*
 ================

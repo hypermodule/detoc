@@ -7,7 +7,7 @@ use blake3::Hasher as Blake3;
 use crate::io::{AesKey, BinaryReader, BinaryWriter, CompressionMethod};
 use crate::toc::{FIoStoreTocCompressedBlockEntry, FIoDirectoryIndexResource, FIoOffsetAndLength};
 use crate::toc::{FIoStoreTocEntryMeta, FIoStoreTocHeader, EIoContainerFlags};
-use crate::types::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoChunkId, FIoContainerId, FSHAHash};
+use crate::common::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoChunkId, FIoContainerId, FSHAHash};
 
 /*
 ================

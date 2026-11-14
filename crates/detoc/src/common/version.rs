@@ -1,7 +1,7 @@
 use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result};
 use crate::io::{BinaryReader, BinaryWriter};
-use crate::types::FGuid;
+use crate::common::FGuid;
 
 /*
 ================

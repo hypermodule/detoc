@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::Args;
 use detoc::container::{FChunkInfo, FIoStoreEnvironment};
-use detoc::types::EIoChunkType;
+use detoc::common::EIoChunkType;
 
 #[derive(Args, Debug)]
 pub struct ListArgs

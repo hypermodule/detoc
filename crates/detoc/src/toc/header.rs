@@ -2,7 +2,7 @@ use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result, Context, ensure};
 use bitflags::bitflags;
 use crate::io::{BinaryReader, BinaryWriter};
-use crate::types::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoContainerId};
+use crate::common::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoContainerId};
 
 /*
 ================

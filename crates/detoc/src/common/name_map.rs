@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result};
 use crate::io::{BinaryReader, BinaryWriter};
-use crate::types::hashing::{CityHashUtf8IgnoreAsciiCase, CityHashUtf16IgnoreAsciiCase};
+use crate::common::hashing::{CityHashUtf8IgnoreAsciiCase, CityHashUtf16IgnoreAsciiCase};
 
 /*
 ================

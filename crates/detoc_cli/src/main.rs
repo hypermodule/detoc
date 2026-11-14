@@ -7,7 +7,7 @@ use std::io::{self, BufWriter, Write};
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use detoc::io::AesKey;
-use detoc::types::FGuid;
+use detoc::common::FGuid;
 use detoc::container::FIoStoreEnvironment;
 
 #[derive(Parser, Debug)]

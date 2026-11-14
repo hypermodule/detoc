@@ -2,7 +2,7 @@ use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::{bail, Result};
 use crate::io::{BinaryReader, BinaryWriter};
-use crate::types::{EIoContainerHeaderVersion, EMappedNameType, FIoContainerId, FMappedName, FNameMap, FPackageId, FSHAHash};
+use crate::common::{EIoContainerHeaderVersion, EMappedNameType, FIoContainerId, FMappedName, FNameMap, FPackageId, FSHAHash};
 
 /*
 ================
