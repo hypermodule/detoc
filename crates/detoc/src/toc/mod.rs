@@ -1,8 +1,8 @@
 mod directory_index;
-mod header;
-mod resource;
+mod toc_header;
+mod utoc;
 mod ucas;
 
 pub use directory_index::*;
-pub use header::*;
-pub use resource::*;
+pub use toc_header::*;
+pub use utoc::*;
