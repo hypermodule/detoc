@@ -1,7 +1,8 @@
-use std::io::{Read, Seek, Write};
-use anyhow::{bail, Result};
-use crate::common::{EIoContainerHeaderVersion, EZenPackageVersion, FCustomVersion, FMappedName};
+use std::io::{Read, Seek, SeekFrom, Write};
+use anyhow::{bail, Result, ensure};
+use crate::common::{EIoContainerHeaderVersion, EMappedNameType, EUnrealEngineObjectUE5Version, EZenPackageVersion, FCustomVersion, FMappedName, SplitNameWithNumber};
 use crate::common::{FNameMap, FPackageFileVersion, FPackageId, FPackageIndex, FSHAHash};
+use crate::container::FFilePackageStoreEntry;
 use crate::io::{BinaryReader, BinaryWriter};
 use crate::zen::FPackageObjectIndex;
 
@@ -28,7 +29,7 @@ pub struct FZenPackageHeader
     pub ImportedPackageNames: Vec<String>,
     pub ImportedPackages: Vec<FPackageId>,
     pub ShaderMapHashes: Vec<FSHAHash>,
-    pub IsUnversioned: bool,
+    pub bIsUnversioned: bool,
     pub InternalDependencyArcs: Vec<FInternalDependencyArc>,
     pub ExternalPackageDependencies: Vec<ExternalPackageDependency>,
     pub ContainerHeaderVersion: EIoContainerHeaderVersion,
@@ -38,7 +39,236 @@ pub struct FZenPackageHeader
 impl FZenPackageHeader
 {
 
-// TODO
+pub fn Read<R: Read + Seek>(
+    Ar: &mut BinaryReader<R>,
+    ContainerHeaderVersion: EIoContainerHeaderVersion,
+    PackageFileVersion: FPackageFileVersion,
+    StoreEntry: Option<FFilePackageStoreEntry>
+) -> Result<Self>
+{
+    let PackageStartOffset = Ar.Position();
+
+    let Summary = FZenPackageSummary::Read(Ar, ContainerHeaderVersion)?;
+
+    let OptionalVersioningInfo: Option<FZenPackageVersioningInfo>;
+    if Summary.bHasVersioningInfo
+    {
+        OptionalVersioningInfo = Some(FZenPackageVersioningInfo::Read(Ar)?);
+    }
+    else
+    {
+        OptionalVersioningInfo = None;
+    }
+
+    let CellImportMapOffset: i32;
+    let _CellExportMapOffset: i32;
+    if ContainerHeaderVersion >= EIoContainerHeaderVersion::SoftPackageReferencesOffset
+    {
+        CellImportMapOffset = Ar.ReadI32()?;
+        _CellExportMapOffset = Ar.ReadI32()?;
+    }
+    else
+    {
+        CellImportMapOffset = Summary.ExportBundleEntriesOffset;
+        _CellExportMapOffset = Summary.ExportBundleEntriesOffset;
+    }
+
+    let NameMap = FNameMap::Read(Ar, EMappedNameType::Package)?;
+
+    let PackageFileVersion = OptionalVersioningInfo
+        .as_ref()
+        .map(|Info| Info.PackageFileVersion)
+        .unwrap_or(PackageFileVersion);
+
+    let bHasBulkData = PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::DataResources as i32;
+
+    let bIsUnversioned = OptionalVersioningInfo.is_none();
+
+    let VersioningInfo: FZenPackageVersioningInfo;
+    if let Some(Info) = OptionalVersioningInfo
+    {
+        VersioningInfo = Info;
+    }
+    else
+    {
+        let ZenVersion = EZenPackageVersion::Infer(ContainerHeaderVersion, PackageFileVersion);
+        VersioningInfo = FZenPackageVersioningInfo::New(ZenVersion, PackageFileVersion);
+    };
+
+    let BulkData: Vec<FBulkDataMapEntry>;
+    if bHasBulkData
+    {
+        if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::PropertyTagCompleteTypeName as i32
+        {
+            let Padding = Ar.ReadU64()?;
+            Ar.Seek(SeekFrom::Current(Padding.try_into()?))?;
+        }
+
+        let BulkDataMapSize = Ar.ReadI64()?;
+        let BulkDataCount = usize::try_from(BulkDataMapSize)? / FBulkDataMapEntry::SIZE;
+        BulkData = Ar.ReadArray(BulkDataCount, FBulkDataMapEntry::Read)?;
+    }
+    else
+    {
+        BulkData = vec![];
+    }
+
+    let ElemCount = |StartOffset: i32, EndOffset: i32, ElemSize: usize| -> Result<usize>
+    {
+        Ok(usize::try_from(EndOffset - StartOffset)? / ElemSize)
+    };
+
+    let AbsOffset = |Offset: i32| -> Result<u64>
+    {
+        Ok(PackageStartOffset + u64::try_from(Offset)?)
+    };
+
+    // ImportedPublicExportHashes
+    let ImportedPublicExportHashesCount =
+        ElemCount(Summary.ImportedPublicExportHashesOffset, Summary.ImportMapOffset, size_of::<u64>())?;
+    let ImportedPublicExportHashesStartOffset = AbsOffset(Summary.ImportedPublicExportHashesOffset)?;
+    Ar.Seek(SeekFrom::Start(ImportedPublicExportHashesStartOffset))?;
+    let ImportedPublicExportHashes = Ar.ReadArray(ImportedPublicExportHashesCount, BinaryReader::ReadU64)?;
+
+    // ImportMap
+    let ImportMapCount = ElemCount(Summary.ImportMapOffset, Summary.ExportMapOffset, FPackageObjectIndex::SIZE)?;
+    let ImportMapStartOffset = AbsOffset(Summary.ImportMapOffset)?;
+    Ar.Seek(SeekFrom::Start(ImportMapStartOffset))?;
+    let ImportMap = Ar.ReadArray(ImportMapCount, FPackageObjectIndex::Read)?;
+
+    // ExportMap
+    let ExportMapCount = ElemCount(Summary.ExportMapOffset, CellImportMapOffset, FExportMapEntry::SIZE)?;
+    let ExportMapStartOffset = AbsOffset(Summary.ExportMapOffset)?;
+    Ar.Seek(SeekFrom::Start(ExportMapStartOffset))?;
+    let ExportMap = Ar.ReadArray(ExportMapCount, FExportMapEntry::Read)?;
+
+    // Skipping cell maps here...
+
+    let ExportBundleEntriesEndOffset = if Summary.DependencyBundleHeadersOffset > 0
+    {
+        Summary.DependencyBundleHeadersOffset
+    }
+    else
+    {
+        Summary.GraphDataOffset
+    };
+
+    // ExportBundleEntries
+    let ExportBundleEntriesCount =
+        ElemCount(Summary.ExportBundleEntriesOffset, ExportBundleEntriesEndOffset, FExportBundleEntry::SIZE)?;
+    ensure!(ExportBundleEntriesCount == 2 * ExportMapCount, "Unexpected ExportBundleEntriesCount");
+    let ExportBundleEntriesStartOffset = AbsOffset(Summary.ExportBundleEntriesOffset)?;
+    Ar.Seek(SeekFrom::Start(ExportBundleEntriesStartOffset))?;
+    let ExportBundleEntries = Ar.ReadArray(ExportBundleEntriesCount, FExportBundleEntry::Read)?;
+
+
+    let mut DependencyBundleHeaders: Vec<FDependencyBundleHeader> = Vec::new();
+    let mut DependencyBundleEntries: Vec<FDependencyBundleEntry> = Vec::new();
+
+    let mut ExportBundleHeaders: Vec<FExportBundleHeader> = Vec::new();
+    let mut InternalDependencyArcs: Vec<FInternalDependencyArc> = Vec::new();
+    let mut ExternalPackageDependencies: Vec<ExternalPackageDependency> = Vec::new();
+
+    if Summary.DependencyBundleHeadersOffset > 0 && Summary.DependencyBundleEntriesOffset > 0
+    {
+        let DependencyBundleHeadersCount = ElemCount(
+            Summary.DependencyBundleHeadersOffset,
+            Summary.DependencyBundleEntriesOffset,
+            FDependencyBundleHeader::SIZE
+        )?;
+        ensure!(DependencyBundleHeadersCount == ExportMapCount, "Unexpected DependencyBundleHeadersCount");
+        let DependencyBundleHeadersStartOffset = AbsOffset(Summary.DependencyBundleHeadersOffset)?;
+        Ar.Seek(SeekFrom::Start(DependencyBundleHeadersStartOffset))?;
+        DependencyBundleHeaders = Ar.ReadArray(DependencyBundleHeadersCount, FDependencyBundleHeader::Read)?;
+
+        let DependencyBundleEntriesCount = ElemCount(
+            Summary.DependencyBundleEntriesOffset,
+            Summary.ImportedPackageNamesOffset,
+            FDependencyBundleEntry::SIZE
+        )?;
+        let DependencyBundleEntriesStartOffset = AbsOffset(Summary.DependencyBundleEntriesOffset)?;
+        Ar.Seek(SeekFrom::Start(DependencyBundleEntriesStartOffset))?;
+        DependencyBundleEntries = Ar.ReadArray(DependencyBundleEntriesCount, FDependencyBundleEntry::Read)?;
+    }
+    else if Summary.GraphDataOffset > 0
+    {
+        let StoreEntry = match &StoreEntry
+        {
+            Some(Entry) => Entry,
+            None => bail!("StoreEntry must be supplied to parse Zen package with version < ImportedPackageNames"),
+        };
+
+        let ExportBundleCount = usize::try_from(StoreEntry.ExportBundleCount)?;
+        let GraphDataStartOffset = AbsOffset(Summary.GraphDataOffset)?;
+        Ar.Seek(SeekFrom::Start(GraphDataStartOffset))?;
+        ExportBundleHeaders = Ar.ReadArray(ExportBundleCount, FExportBundleHeader::Read)?;
+
+        InternalDependencyArcs = Ar.ReadTArray(FInternalDependencyArc::Read)?;
+
+        for &ImportedPackageId in &StoreEntry.ImportedPackages
+        {
+            let ExternalArcs = Ar.ReadTArray(FExternalDependencyArc::Read)?;
+            let ExternalDependency = ExternalPackageDependency::New(ImportedPackageId, ExternalArcs);
+            ExternalPackageDependencies.push(ExternalDependency);
+        }
+    }
+
+    let ImportedPackageNames: FZenPackageImportedPackageNamesContainer;
+    if Summary.ImportedPackageNamesOffset > 0
+    {
+        let ImportedPackageNamesStartOffset = AbsOffset(Summary.ImportedPackageNamesOffset)?;
+        Ar.Seek(SeekFrom::Start(ImportedPackageNamesStartOffset))?;
+        ImportedPackageNames = FZenPackageImportedPackageNamesContainer::Read(Ar)?;
+    }
+    else
+    {
+        ImportedPackageNames = FZenPackageImportedPackageNamesContainer::default();
+    }
+
+    let ImportedPackages: Vec<FPackageId>;
+    let mut ShaderMapHashes = Vec::new();
+
+    if let Some(StoreEntry) = StoreEntry
+    {
+        ImportedPackages = StoreEntry.ImportedPackages;
+        ShaderMapHashes = StoreEntry.ShaderMapHashes;
+    }
+    else if Summary.ImportedPackageNamesOffset > 0
+    {
+        ImportedPackages = ImportedPackageNames.ImportedPackageNames
+            .iter()
+            .map(|Name| FPackageId::FromName(&Name))
+            .collect();
+    }
+    else
+    {
+        bail!("StoreEntry must be supplied to parse Zen package with version < ImportedPackageNames");
+    }
+
+    Ok(Self
+    {
+        Summary,
+        VersioningInfo,
+        NameMap,
+        BulkData,
+        ImportedPublicExportHashes,
+        ImportMap,
+        ExportMap,
+        ExportBundleHeaders,
+        ExportBundleEntries,
+        DependencyBundleHeaders,
+        DependencyBundleEntries,
+        ImportedPackageNames: ImportedPackageNames.ImportedPackageNames,
+        ImportedPackages,
+        ShaderMapHashes,
+        bIsUnversioned,
+        InternalDependencyArcs,
+        ExternalPackageDependencies,
+        ContainerHeaderVersion,
+    })
+}
+
+// TODO: Write method
 
 } // impl FZenPackageHeader
 
@@ -51,7 +281,7 @@ FZenPackageSummary
 #[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
 pub struct FZenPackageSummary
 {
-    pub HasVersioningInfo: u32,
+    pub bHasVersioningInfo: bool, // u32
     pub HeaderSize: u32,
     pub Name: FMappedName,
     pub PackageFlags: u32,
@@ -69,7 +299,82 @@ pub struct FZenPackageSummary
 impl FZenPackageSummary
 {
 
-// TODO
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, ContainerHeaderVersion: EIoContainerHeaderVersion) -> Result<Self>
+{
+    let bHasVersioningInfo = Ar.ReadBoolean32()?;
+    let HeaderSize = Ar.ReadU32()?;
+    let Name = FMappedName::Read(Ar)?;
+    let PackageFlags = Ar.ReadU32()?;
+    let CookedHeaderSize = Ar.ReadU32()?;
+    let ImportedPublicExportHashesOffset = Ar.ReadI32()?;
+
+    let ImportMapOffset = Ar.ReadI32()?;
+    let ExportMapOffset = Ar.ReadI32()?;
+    let ExportBundleEntriesOffset = Ar.ReadI32()?;
+
+    let mut GraphDataOffset = -1;
+    let mut DependencyBundleHeadersOffset = -1;
+    let mut DependencyBundleEntriesOffset = -1;
+    let mut ImportedPackageNamesOffset = -1;
+
+    if ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo
+    {
+        DependencyBundleHeadersOffset = Ar.ReadI32()?;
+        DependencyBundleEntriesOffset = Ar.ReadI32()?;
+        ImportedPackageNamesOffset = Ar.ReadI32()?;
+    }
+    else
+    {
+        GraphDataOffset = Ar.ReadI32()?;
+    }
+
+    Ok(Self
+    {
+        bHasVersioningInfo,
+        HeaderSize,
+        Name,
+        PackageFlags,
+        CookedHeaderSize,
+        ImportedPublicExportHashesOffset,
+        ImportMapOffset,
+        ExportMapOffset,
+        ExportBundleEntriesOffset,
+        GraphDataOffset,
+        DependencyBundleHeadersOffset,
+        DependencyBundleEntriesOffset,
+        ImportedPackageNamesOffset,
+    })
+}
+
+pub fn Write<W: Write + Seek>(
+    &self,
+    Ar: &mut BinaryWriter<W>,
+    ContainerHeaderVersion: EIoContainerHeaderVersion
+) -> Result<()>
+{
+    Ar.WriteBoolean32(self.bHasVersioningInfo)?;
+    Ar.WriteU32(self.HeaderSize)?;
+    self.Name.Write(Ar)?;
+    Ar.WriteU32(self.PackageFlags)?;
+    Ar.WriteU32(self.CookedHeaderSize)?;
+    Ar.WriteI32(self.ImportedPublicExportHashesOffset)?;
+    Ar.WriteI32(self.ImportMapOffset)?;
+    Ar.WriteI32(self.ExportMapOffset)?;
+    Ar.WriteI32(self.ExportBundleEntriesOffset)?;
+
+    if ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo
+    {
+        Ar.WriteI32(self.DependencyBundleHeadersOffset)?;
+        Ar.WriteI32(self.DependencyBundleEntriesOffset)?;
+        Ar.WriteI32(self.ImportedPackageNamesOffset)?;
+    }
+    else
+    {
+        Ar.WriteI32(self.GraphDataOffset)?;
+    }
+
+    Ok(())
+}
 
 } // impl FZenPackageSummary
 
@@ -113,6 +418,17 @@ pub struct FZenPackageVersioningInfo
 
 impl FZenPackageVersioningInfo
 {
+
+pub fn New(ZenVersion: EZenPackageVersion, PackageFileVersion: FPackageFileVersion) -> Self
+{
+    Self
+    {
+        ZenVersion,
+        PackageFileVersion,
+        LicenseeVersion: 0,
+        CustomVersions: vec![]
+    }
+}
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
@@ -314,10 +630,14 @@ pub struct FExportBundleEntry
 impl FExportBundleEntry
 {
 
+pub const SIZE: usize = 8;
+
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
     let LocalExportIndex = Ar.ReadU32()?;
-    let CommandType = EExportCommandType::Read(Ar)?;
+
+    let CommandTypeInt = Ar.ReadU32()?;
+    let CommandType = EExportCommandType::FromU8(CommandTypeInt.try_into()?)?;
 
     Ok(Self { LocalExportIndex, CommandType })
 }
@@ -325,7 +645,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
     Ar.WriteU32(self.LocalExportIndex)?;
-    self.CommandType.Write(Ar)
+    Ar.WriteU32(self.CommandType as u32)
 }
 
 } // impl FExportBundleEntry
@@ -336,7 +656,6 @@ EExportCommandType
 ================
 */
 
-#[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum EExportCommandType
 {
@@ -349,20 +668,15 @@ pub enum EExportCommandType
 impl EExportCommandType
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn FromU8(Value: u8) -> Result<Self>
 {
-    match Ar.ReadU32()?
+    match Value
     {
         0 => Ok(EExportCommandType::Create),
         1 => Ok(EExportCommandType::Serialize),
         2 => Ok(EExportCommandType::Count),
         Unknown => bail!("Unknown EExportCommandType value: {}", Unknown),
     }
-}
-
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
-{
-    Ar.WriteU32(*self as u32)
 }
 
 } // impl EExportCommandType
@@ -386,7 +700,7 @@ pub struct FDependencyBundleHeader
 impl FDependencyBundleHeader
 {
 
-pub const SIZE: u32 = 20;
+pub const SIZE: usize = 20;
 
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
@@ -499,7 +813,10 @@ impl FExternalDependencyArc
 pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 {
     let FromImportIndex = Ar.ReadI32()?;
-    let FromCommandType = EExportCommandType::Read(Ar)?;
+
+    let FromCommandByte = Ar.ReadU8()?;
+    let FromCommandType = EExportCommandType::FromU8(FromCommandByte)?;
+
     let ToExportBundleIndex = Ar.ReadI32()?;
 
     Ok(Self { FromImportIndex, FromCommandType, ToExportBundleIndex })
@@ -508,7 +825,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
 pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 {
     Ar.WriteI32(self.FromImportIndex)?;
-    self.FromCommandType.Write(Ar)?;
+    Ar.WriteU8(self.FromCommandType as u8)?;
     Ar.WriteI32(self.ToExportBundleIndex)
 }
 
@@ -550,3 +867,55 @@ pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
 }
 
 } // impl FExportBundleHeader
+
+/*
+================
+FZenPackageImportedPackageNamesContainer
+================
+*/
+
+#[derive(Debug, Clone, Default)]
+struct FZenPackageImportedPackageNamesContainer
+{
+    pub ImportedPackageNames: Vec<String>,
+}
+
+impl FZenPackageImportedPackageNamesContainer
+{
+
+pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+{
+    let mut ImportedPackageNames = FNameMap::ReadNameBatch(Ar)?;
+    let ImportedPackageNameNumbers = Ar.ReadArray(ImportedPackageNames.len(), BinaryReader::ReadI32)?;
+
+    for (Name, Number) in ImportedPackageNames.iter_mut().zip(ImportedPackageNameNumbers)
+    {
+        if Number != 0
+        {
+            *Name = format!("{Name}_{}", Number - 1);
+        }
+    }
+
+    Ok(Self { ImportedPackageNames })
+}
+
+pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+{
+    let mut ImportedPackageNames = Vec::with_capacity(self.ImportedPackageNames.len());
+    let mut ImportedPackageNameNumbers = Vec::with_capacity(self.ImportedPackageNames.len());
+
+    for ImportedPackageName in &self.ImportedPackageNames
+    {
+        let (NameWithoutNumber, Number) = SplitNameWithNumber(ImportedPackageName);
+
+        ImportedPackageNames.push(NameWithoutNumber.to_string());
+        ImportedPackageNameNumbers.push(Number);
+    }
+
+    FNameMap::WriteNameBatch(Ar, &ImportedPackageNames)?;
+    Ar.WriteArray(&ImportedPackageNameNumbers, |&Number, Writer| Writer.WriteU32(Number))?;
+
+    Ok(())
+}
+
+} // impl FZenPackageImportedPackageNamesContainer

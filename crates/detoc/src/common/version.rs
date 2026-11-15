@@ -125,7 +125,7 @@ pub enum EZenPackageVersion
 impl EZenPackageVersion
 {
 
-pub fn Infer(PackageFileVersion: FPackageFileVersion, ContainerHeaderVersion: EIoContainerHeaderVersion) -> Self
+pub fn Infer(ContainerHeaderVersion: EIoContainerHeaderVersion, PackageFileVersion: FPackageFileVersion) -> Self
 {
     // UE 5.0 and 5.1
     if PackageFileVersion.FileVersionUE5 <=  EUnrealEngineObjectUE5Version::AddSoftObjectPathList as i32
@@ -174,7 +174,7 @@ FPackageFileVersion
 ================
 */
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub struct FPackageFileVersion
 {
     pub FileVersionUE4: i32,
