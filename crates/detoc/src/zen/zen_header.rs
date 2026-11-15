@@ -186,7 +186,7 @@ pub fn Read<R: Read + Seek>(
         };
 
         let ExportBundleCount = usize::try_from(StoreEntry.ExportBundleCount)?;
-        Ar.SeekToOffset(PackageStartOffset, Summary.GraphDataOffset)?;
+        Ar.SeekRelativeTo(PackageStartOffset, Summary.GraphDataOffset)?;
         ExportBundleHeaders = Ar.ReadArray(ExportBundleCount, FExportBundleHeader::Read)?;
 
         InternalDependencyArcs = Ar.ReadTArray(FInternalDependencyArc::Read)?;
@@ -201,7 +201,7 @@ pub fn Read<R: Read + Seek>(
     let ImportedPackageNames: Vec<String>;
     if Summary.ImportedPackageNamesOffset > 0
     {
-        Ar.SeekToOffset(PackageStartOffset, Summary.ImportedPackageNamesOffset)?;
+        Ar.SeekRelativeTo(PackageStartOffset, Summary.ImportedPackageNamesOffset)?;
         ImportedPackageNames = FZenPackageImportedPackageNames::Read(Ar)?;
     }
     else
@@ -902,7 +902,7 @@ Serialization helpers
 impl<R: Read + Seek> BinaryReader<R>
 {
 
-fn SeekToOffset(&mut self, BaseOffset: u64, RelOffset: i32) -> Result<u64>
+fn SeekRelativeTo(&mut self, BaseOffset: u64, RelOffset: i32) -> Result<u64>
 {
     let AbsOffset = BaseOffset + u64::try_from(RelOffset)?;
     self.Seek(SeekFrom::Start(AbsOffset))
@@ -920,7 +920,7 @@ where
 {
     let ByteSize = usize::try_from(SectionRange.end - SectionRange.start)?;
     let ElemCount = ByteSize / ElemSize;
-    self.SeekToOffset(BaseOffset, SectionRange.start)?;
+    self.SeekRelativeTo(BaseOffset, SectionRange.start)?;
     self.ReadArray(ElemCount, ReadElem)
 }
 
