@@ -1,6 +1,5 @@
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use anyhow::{bail, Result};
-use byteorder::{WriteBytesExt, BE, LE};
 
 #[derive(Default)]
 pub struct BinaryWriter
@@ -33,67 +32,67 @@ pub fn Seek(&mut self, Position: SeekFrom) -> Result<u64>
 
 pub fn WriteU8(&mut self, Value: u8) -> Result<()>
 {
-    self.Stream.write_u8(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteU16(&mut self, Value: u16) -> Result<()>
 {
-    self.Stream.write_u16::<LE>(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteU16BE(&mut self, Value: u16) -> Result<()>
 {
-    self.Stream.write_u16::<BE>(Value)?;
+    self.Stream.write_all(&Value.to_be_bytes())?;
     Ok(())
 }
 
 pub fn WriteU32(&mut self, Value: u32) -> Result<()>
 {
-    self.Stream.write_u32::<LE>(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteU64(&mut self, Value: u64) -> Result<()>
 {
-    self.Stream.write_u64::<LE>(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteI8(&mut self, Value: i8) -> Result<()>
 {
-    self.Stream.write_i8(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteI16(&mut self, Value: i16) -> Result<()>
 {
-    self.Stream.write_i16::<LE>(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteI32(&mut self, Value: i32) -> Result<()>
 {
-    self.Stream.write_i32::<LE>(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteI64(&mut self, Value: i64) -> Result<()>
 {
-    self.Stream.write_i64::<LE>(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteF32(&mut self, Value: f32) -> Result<()>
 {
-    self.Stream.write_f32::<LE>(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 
 pub fn WriteF64(&mut self, Value: f64) -> Result<()>
 {
-    self.Stream.write_f64::<LE>(Value)?;
+    self.Stream.write_all(&Value.to_le_bytes())?;
     Ok(())
 }
 

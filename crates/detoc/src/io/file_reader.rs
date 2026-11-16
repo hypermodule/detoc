@@ -14,9 +14,8 @@ impl FileReader
 
 pub fn Open(Path: impl AsRef<Path>) -> Result<Self>
 {
-    let mut File = File::open(Path)?;
-    let Length = File.seek(SeekFrom::End(0))?;
-    File.seek(SeekFrom::Start(0))?;
+    let File = File::open(Path)?;
+    let Length = File.metadata()?.len();
 
     Ok(Self { File, Length })
 }
@@ -39,9 +38,10 @@ pub fn ReadAt(&mut self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
         );
     }
 
+    // TODO(perf): Use positioned-io crate?
     self.File.seek(SeekFrom::Start(Offset))?;
     self.File.read_exact(Buffer)?;
-    
+
     Ok(())
 }
 

@@ -103,7 +103,7 @@ pub fn ReadNameBatch(Ar: &mut BinaryReader) -> Result<Vec<String>>
 
     let _NumStringBytes = Ar.ReadU32()?; // TODO(perf): Use this to pre-allocate buffer for all names?
     let _HashVersion = Ar.ReadU64()?;
-    let _HashBytes = Ar.ReadBytes(NumNames * 8)?;
+    Ar.Skip(NumNames * 8)?; // HashBytes
 
     let NameHeaders = Ar.ReadArray(NumNames, FSerializedNameHeader::Read)?;
 

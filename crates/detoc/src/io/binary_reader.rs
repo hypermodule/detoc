@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 use std::io::SeekFrom;
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 
 pub struct BinaryReader<'a>
 {
@@ -21,81 +21,84 @@ pub fn Position(&self) -> u64
     self.Position as u64
 }
 
+pub fn Remaining(&self) -> &'a [u8]
+{
+    self.Data.get(self.Position..).unwrap_or_default()
+}
+
 pub fn Seek(&mut self, SeekPos: SeekFrom) -> Result<u64>
 {
-    let NewPos: Option<usize> = match SeekPos
+    let TargetPos = match SeekPos
     {
-        SeekFrom::Start(Offset) => Offset.try_into().ok(),
-        SeekFrom::End(Offset) => (self.Data.len() as i64).checked_add(Offset).and_then(|Pos| Pos.try_into().ok()),
-        SeekFrom::Current(Offset) => (self.Position as i64).checked_add(Offset).and_then(|Pos| Pos.try_into().ok()),
+        SeekFrom::Start(Offset) => Some(Offset),
+        SeekFrom::End(Offset) => (self.Data.len() as u64).checked_add_signed(Offset),
+        SeekFrom::Current(Offset) => (self.Position as u64).checked_add_signed(Offset),
+    }
+    .and_then(|Pos| usize::try_from(Pos).ok())
+    .filter(|&Pos| Pos <= self.Data.len());
+
+    let Some(NewPos) = TargetPos else
+    {
+        bail!("Invalid seek to {:?}", SeekPos);
     };
 
-    match NewPos
-    {
-        Some(Pos) =>
-        {
-            self.Position = Pos;
-            Ok(self.Position as u64)
-        }
-        None => bail!("Invalid seek to {:?}", SeekPos),
-    }
+    self.Position = NewPos;
+    Ok(NewPos as u64)
 }
 
 pub fn ReadU8(&mut self) -> Result<u8>
 {
-    let [Value] = self.ReadFixedBytes::<1>()?;
-    Ok(Value)
+    Ok(u8::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadU16(&mut self) -> Result<u16>
 {
-    Ok(u16::from_le_bytes(self.ReadFixedBytes::<2>()?))
+    Ok(u16::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadU16BE(&mut self) -> Result<u16>
 {
-    Ok(u16::from_be_bytes(self.ReadFixedBytes::<2>()?))
+    Ok(u16::from_be_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadU32(&mut self) -> Result<u32>
 {
-    Ok(u32::from_le_bytes(self.ReadFixedBytes::<4>()?))
+    Ok(u32::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadU64(&mut self) -> Result<u64>
 {
-    Ok(u64::from_le_bytes(self.ReadFixedBytes::<8>()?))
+    Ok(u64::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadI8(&mut self) -> Result<i8>
 {
-    let [Value] = self.ReadFixedBytes::<1>()?;
-    Ok(Value as i8)
+    Ok(i8::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadI16(&mut self) -> Result<i16>
 {
-    Ok(i16::from_le_bytes(self.ReadFixedBytes::<2>()?))
+    Ok(i16::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadI32(&mut self) -> Result<i32>
 {
-    Ok(i32::from_le_bytes(self.ReadFixedBytes::<4>()?))
+    Ok(i32::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadI64(&mut self) -> Result<i64>
 {
-    Ok(i64::from_le_bytes(self.ReadFixedBytes::<8>()?))
+    Ok(i64::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadF32(&mut self) -> Result<f32>
 {
-    Ok(f32::from_le_bytes(self.ReadFixedBytes::<4>()?))
+    Ok(f32::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadF64(&mut self) -> Result<f64>
 {
-    Ok(f64::from_le_bytes(self.ReadFixedBytes::<8>()?))
+    Ok(f64::from_le_bytes(self.ReadFixedBytes()?))
 }
 
 pub fn ReadBoolean32(&mut self) -> Result<bool>
@@ -105,8 +108,9 @@ pub fn ReadBoolean32(&mut self) -> Result<bool>
 
 pub fn ReadByteSlice(&mut self, Count: usize) -> Result<&'a [u8]>
 {
-    self.EnsureRemainingBytes(Count)?;
-    let Slice = &self.Data[self.Position..self.Position + Count];
+    let Slice = self.Remaining()
+        .get(..Count)
+        .ok_or_else(|| self.OutOfBounds(Count))?;
     self.Position += Count;
     Ok(Slice)
 }
@@ -118,16 +122,16 @@ pub fn ReadBytes(&mut self, Count: usize) -> Result<Vec<u8>>
 
 pub fn ReadFixedBytes<const N: usize>(&mut self) -> Result<[u8; N]>
 {
-    self.EnsureRemainingBytes(N)?;
-    let Buffer: [u8; N] = self.Data[self.Position..self.Position + N].try_into()?;
+    let (Bytes, _) = self.Remaining()
+        .split_first_chunk::<N>()
+        .ok_or_else(|| self.OutOfBounds(N))?;
     self.Position += N;
-    Ok(Buffer)
+    Ok(*Bytes)
 }
 
-pub fn ReadSlice(&mut self, Buffer: &mut [u8]) -> Result<()>
+pub fn Skip(&mut self, Count: usize) -> Result<()>
 {
-    let Slice = self.ReadByteSlice(Buffer.len())?;
-    Buffer.copy_from_slice(Slice);
+    self.ReadByteSlice(Count)?;
     Ok(())
 }
 
@@ -158,10 +162,9 @@ pub fn ReadFString(&mut self) -> Result<String>
     }
 }
 
-pub fn ReadUtf8String(&mut self, CharCount: usize) -> Result<String>
+pub fn ReadUtf8String(&mut self, ByteCount: usize) -> Result<String>
 {
-    let Chars = self.ReadBytes(CharCount)?;
-    Ok(String::from_utf8(Chars)?)
+    Ok(std::str::from_utf8(self.ReadByteSlice(ByteCount)?)?.to_owned())
 }
 
 pub fn ReadUtf16String(&mut self, CharCount: usize) -> Result<String>
@@ -174,21 +177,20 @@ pub fn ReadUtf16String(&mut self, CharCount: usize) -> Result<String>
 
 pub fn ReadNullPaddedUtf8String(&mut self, FixedSize: usize) -> Result<String>
 {
-    let mut Chars = self.ReadBytes(FixedSize)?;
-
-    if let Some(pos) = Chars.iter().position(|&b| b == 0)
-    {
-        Chars.truncate(pos);
-    }
-
-    Ok(String::from_utf8(Chars)?)
+    let Bytes = self.ReadByteSlice(FixedSize)?;
+    let Len = Bytes.iter().position(|&Byte| Byte == 0).unwrap_or(Bytes.len());
+    Ok(std::str::from_utf8(&Bytes[..Len])?.to_owned())
 }
 
 pub fn ReadArray<T, F>(&mut self, Count: usize, mut ReadElem: F) -> Result<Vec<T>>
 where
     F: FnMut(&mut Self) -> Result<T>,
 {
-    self.EnsureRemainingBytes(Count)?;
+    // Coarse check: Each element must consume at least one byte
+    if Count > self.Remaining().len()
+    {
+        return Err(self.OutOfBounds(Count));
+    }
 
     let mut Array = Vec::with_capacity(Count);
     for _ in 0..Count
@@ -213,16 +215,15 @@ pub fn ReadByteTArray(&mut self) -> Result<Vec<u8>>
     self.ReadBytes(Count)
 }
 
-fn EnsureRemainingBytes(&self, Count: usize) -> Result<()>
+#[cold]
+fn OutOfBounds(&self, Count: usize) -> anyhow::Error
 {
-    let Remaining = self.Data.len().saturating_sub(self.Position);
-
-    if Count > Remaining
-    {
-        bail!("Attempted to read {} bytes, but only {} bytes remain", Count, Remaining);
-    }
-
-    Ok(())
+    anyhow!(
+        "Attempted to read {} bytes at offset {}, but only {} bytes remain",
+        Count,
+        self.Position,
+        self.Remaining().len()
+    )
 }
 
 } // impl BinaryReader
