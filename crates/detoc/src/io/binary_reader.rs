@@ -1,124 +1,101 @@
 use std::cmp::Ordering;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::SeekFrom;
 use anyhow::{bail, Result};
-use byteorder::{ReadBytesExt, BE, LE};
 
-pub struct BinaryReader<R: Read + Seek>
+pub struct BinaryReader<'a>
 {
-    Stream: R,
-    Position: u64,
-    Length: u64,
+    Data: &'a [u8],
+    Position: usize,
 }
 
-impl<R: Read + Seek> BinaryReader<R>
+impl<'a> BinaryReader<'a>
 {
 
-pub fn New(mut Stream: R) -> Result<Self>
+pub fn New(Data: &'a [u8]) -> Self
 {
-    let Position = Stream.stream_position()?;
-    let Length = Stream.seek(SeekFrom::End(0))?;
-    Stream.seek(SeekFrom::Start(Position))?;
-
-    Ok(Self { Stream, Position, Length })
+    Self { Data, Position: 0 }
 }
 
 pub fn Position(&self) -> u64
 {
-    self.Position
+    self.Position as u64
 }
 
 pub fn Seek(&mut self, SeekPos: SeekFrom) -> Result<u64>
 {
-    self.Position = self.Stream.seek(SeekPos)?;
-    Ok(self.Position)
+    let NewPos: Option<usize> = match SeekPos
+    {
+        SeekFrom::Start(Offset) => Offset.try_into().ok(),
+        SeekFrom::End(Offset) => (self.Data.len() as i64).checked_add(Offset).and_then(|Pos| Pos.try_into().ok()),
+        SeekFrom::Current(Offset) => (self.Position as i64).checked_add(Offset).and_then(|Pos| Pos.try_into().ok()),
+    };
+
+    match NewPos
+    {
+        Some(Pos) =>
+        {
+            self.Position = Pos;
+            Ok(self.Position as u64)
+        }
+        None => bail!("Invalid seek to {:?}", SeekPos),
+    }
 }
 
 pub fn ReadU8(&mut self) -> Result<u8>
 {
-    self.EnsureRemainingBytes(1)?;
-    let Value = self.Stream.read_u8()?;
-    self.Position += 1;
+    let [Value] = self.ReadFixedBytes::<1>()?;
     Ok(Value)
 }
 
 pub fn ReadU16(&mut self) -> Result<u16>
 {
-    self.EnsureRemainingBytes(2)?;
-    let Value = self.Stream.read_u16::<LE>()?;
-    self.Position += 2;
-    Ok(Value)
+    Ok(u16::from_le_bytes(self.ReadFixedBytes::<2>()?))
 }
 
 pub fn ReadU16BE(&mut self) -> Result<u16>
 {
-    self.EnsureRemainingBytes(2)?;
-    let Value = self.Stream.read_u16::<BE>()?;
-    self.Position += 2;
-    Ok(Value)
+    Ok(u16::from_be_bytes(self.ReadFixedBytes::<2>()?))
 }
 
 pub fn ReadU32(&mut self) -> Result<u32>
 {
-    self.EnsureRemainingBytes(4)?;
-    let Value = self.Stream.read_u32::<LE>()?;
-    self.Position += 4;
-    Ok(Value)
+    Ok(u32::from_le_bytes(self.ReadFixedBytes::<4>()?))
 }
 
 pub fn ReadU64(&mut self) -> Result<u64>
 {
-    self.EnsureRemainingBytes(8)?;
-    let Value = self.Stream.read_u64::<LE>()?;
-    self.Position += 8;
-    Ok(Value)
+    Ok(u64::from_le_bytes(self.ReadFixedBytes::<8>()?))
 }
 
 pub fn ReadI8(&mut self) -> Result<i8>
 {
-    self.EnsureRemainingBytes(1)?;
-    let Value = self.Stream.read_i8()?;
-    self.Position += 1;
-    Ok(Value)
+    let [Value] = self.ReadFixedBytes::<1>()?;
+    Ok(Value as i8)
 }
 
 pub fn ReadI16(&mut self) -> Result<i16>
 {
-    self.EnsureRemainingBytes(2)?;
-    let Value = self.Stream.read_i16::<LE>()?;
-    self.Position += 2;
-    Ok(Value)
+    Ok(i16::from_le_bytes(self.ReadFixedBytes::<2>()?))
 }
 
 pub fn ReadI32(&mut self) -> Result<i32>
 {
-    self.EnsureRemainingBytes(4)?;
-    let Value = self.Stream.read_i32::<LE>()?;
-    self.Position += 4;
-    Ok(Value)
+    Ok(i32::from_le_bytes(self.ReadFixedBytes::<4>()?))
 }
 
 pub fn ReadI64(&mut self) -> Result<i64>
 {
-    self.EnsureRemainingBytes(8)?;
-    let Value = self.Stream.read_i64::<LE>()?;
-    self.Position += 8;
-    Ok(Value)
+    Ok(i64::from_le_bytes(self.ReadFixedBytes::<8>()?))
 }
 
 pub fn ReadF32(&mut self) -> Result<f32>
 {
-    self.EnsureRemainingBytes(4)?;
-    let Value = self.Stream.read_f32::<LE>()?;
-    self.Position += 4;
-    Ok(Value)
+    Ok(f32::from_le_bytes(self.ReadFixedBytes::<4>()?))
 }
 
 pub fn ReadF64(&mut self) -> Result<f64>
 {
-    self.EnsureRemainingBytes(8)?;
-    let Value = self.Stream.read_f64::<LE>()?;
-    self.Position += 8;
-    Ok(Value)
+    Ok(f64::from_le_bytes(self.ReadFixedBytes::<8>()?))
 }
 
 pub fn ReadBoolean32(&mut self) -> Result<bool>
@@ -126,29 +103,31 @@ pub fn ReadBoolean32(&mut self) -> Result<bool>
     Ok(self.ReadU32()? != 0)
 }
 
-pub fn ReadBytes(&mut self, Count: usize) -> Result<Vec<u8>>
+pub fn ReadByteSlice(&mut self, Count: usize) -> Result<&'a [u8]>
 {
     self.EnsureRemainingBytes(Count)?;
-    let mut Buffer = vec![0u8; Count];
-    self.Stream.read_exact(&mut Buffer)?;
-    self.Position += Count as u64;
-    Ok(Buffer)
+    let Slice = &self.Data[self.Position..self.Position + Count];
+    self.Position += Count;
+    Ok(Slice)
+}
+
+pub fn ReadBytes(&mut self, Count: usize) -> Result<Vec<u8>>
+{
+    Ok(self.ReadByteSlice(Count)?.to_vec())
 }
 
 pub fn ReadFixedBytes<const N: usize>(&mut self) -> Result<[u8; N]>
 {
     self.EnsureRemainingBytes(N)?;
-    let mut Buffer = [0u8; N];
-    self.Stream.read_exact(&mut Buffer)?;
-    self.Position += N as u64;
+    let Buffer: [u8; N] = self.Data[self.Position..self.Position + N].try_into()?;
+    self.Position += N;
     Ok(Buffer)
 }
-    
+
 pub fn ReadSlice(&mut self, Buffer: &mut [u8]) -> Result<()>
 {
-    self.EnsureRemainingBytes(Buffer.len())?;
-    self.Stream.read_exact(Buffer)?;
-    self.Position += Buffer.len() as u64;
+    let Slice = self.ReadByteSlice(Buffer.len())?;
+    Buffer.copy_from_slice(Slice);
     Ok(())
 }
 
@@ -187,10 +166,9 @@ pub fn ReadUtf8String(&mut self, CharCount: usize) -> Result<String>
 
 pub fn ReadUtf16String(&mut self, CharCount: usize) -> Result<String>
 {
-    self.EnsureRemainingBytes(CharCount * 2)?;
-    let mut WideChars = vec![0u16; CharCount];
-    self.Stream.read_u16_into::<LE>(&mut WideChars)?;
-    self.Position += (CharCount as u64) * 2;
+    let Bytes = self.ReadByteSlice(CharCount * 2)?;
+    let (Pairs, _) = Bytes.as_chunks::<2>();
+    let WideChars: Vec<u16> = Pairs.iter().map(|&Pair| u16::from_le_bytes(Pair)).collect();
     Ok(String::from_utf16(&WideChars)?)
 }
 
@@ -237,9 +215,9 @@ pub fn ReadByteTArray(&mut self) -> Result<Vec<u8>>
 
 fn EnsureRemainingBytes(&self, Count: usize) -> Result<()>
 {
-    let Remaining = self.Length.saturating_sub(self.Position);
+    let Remaining = self.Data.len().saturating_sub(self.Position);
 
-    if Count as u64 > Remaining
+    if Count > Remaining
     {
         bail!("Attempted to read {} bytes, but only {} bytes remain", Count, Remaining);
     }

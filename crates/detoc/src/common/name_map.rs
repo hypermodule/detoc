@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result};
 use crate::io::{BinaryReader, BinaryWriter};
 use crate::common::hashing::{CityHashUtf8IgnoreAsciiCase, CityHashUtf16IgnoreAsciiCase};
@@ -83,18 +82,18 @@ pub fn CopyRawNames(&self) -> Vec<String>
     self.Names.clone()
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, Type: EMappedNameType) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader, Type: EMappedNameType) -> Result<Self>
 {
     let Names = Self::ReadNameBatch(Ar)?;
     Ok(Self::CreateFromNames(Type, Names))
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Self::WriteNameBatch(Ar, &self.Names)
 }
 
-pub fn ReadNameBatch<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Vec<String>>
+pub fn ReadNameBatch(Ar: &mut BinaryReader) -> Result<Vec<String>>
 {
     let NumNames = Ar.ReadU32()? as usize;
     if NumNames == 0
@@ -128,9 +127,8 @@ pub fn ReadNameBatch<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Vec<Str
     Ok(Names)
 }
 
-pub fn WriteNameBatch<W, T>(Ar: &mut BinaryWriter<W>, Names: &[T]) -> Result<()>
+pub fn WriteNameBatch<T>(Ar: &mut BinaryWriter, Names: &[T]) -> Result<()>
 where
-    W: Write + Seek,
     T: AsRef<str>,
 {
     let NumNames: u32 = Names.len().try_into()?;
@@ -226,7 +224,7 @@ pub fn Length(&self) -> u16
     self.NameHeader & Self::LengthMask
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let NameHeader = Ar.ReadU16BE()?;
     Ok(Self { NameHeader })
@@ -244,7 +242,7 @@ pub fn NumBytes(&self) -> u32
     }
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU16BE(self.NameHeader)?;
     Ok(())
@@ -293,7 +291,7 @@ pub fn Type(&self) -> EMappedNameType
     self.Type
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let IndexAndType = Ar.ReadU32()?;
     let Number = Ar.ReadU32()?;
@@ -305,7 +303,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { Index, Type, Number })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     let IndexAndType = self.Index | ((self.Type as u32) << Self::TYPE_SHIFT);
 
@@ -402,7 +400,6 @@ Tests
 mod Tests
 {
 use super::*;
-use std::io::Cursor;
 use rstest::rstest;
 
 #[rstest]
@@ -447,11 +444,11 @@ fn TestHashFNameLong()
 #[case(&["None", "ÄbcDÉf", "日本語Name", "Ünicode_ÀÉ", "Emoji_🚀_Test", ""])]
 fn TestNameBatchRoundTrip(#[case] Input: &[&str])
 {
-    let mut Buffer = Vec::new();
-    let mut Writer = BinaryWriter::New(Cursor::new(&mut Buffer));
+    let mut Writer = BinaryWriter::New();
     FNameMap::WriteNameBatch(&mut Writer, Input).unwrap();
+    let Buffer = Writer.IntoBytes();
 
-    let mut Reader = BinaryReader::New(Cursor::new(&Buffer)).unwrap();
+    let mut Reader = BinaryReader::New(&Buffer);
     let Output = FNameMap::ReadNameBatch(&mut Reader).unwrap();
 
     assert_eq!(Output, Input);

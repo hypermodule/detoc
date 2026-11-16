@@ -3,7 +3,7 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use anyhow::Result;
-use crate::io::BinaryReader;
+use crate::io::FileReader;
 
 /*
 ================
@@ -49,8 +49,7 @@ pub fn Acquire(&self) -> Result<PooledFileHandle>
 
         if State.ActiveCount < self.Inner.MaxHandles
         {
-            let File = File::open(&self.Inner.Path)?;
-            let Reader = BinaryReader::New(File)?;
+            let Reader = FileReader::Open(&self.Inner.Path)?;
             State.ActiveCount += 1;
             return Ok(PooledFileHandle { Reader: Some(Reader), Pool: self.Inner.clone() });
         }
@@ -69,14 +68,14 @@ PooledFileHandle
 
 pub struct PooledFileHandle
 {
-    Reader: Option<BinaryReader<File>>,
+    Reader: Option<FileReader>,
     Pool: Arc<FilePoolInner>,
 }
 
 impl PooledFileHandle
 {
 
-pub fn Reader(&mut self) -> &mut BinaryReader<File>
+pub fn Reader(&mut self) -> &mut FileReader
 {
     self.Reader.as_mut().unwrap()
 }
@@ -118,6 +117,6 @@ PoolState
 #[derive(Default)]
 struct PoolState
 {
-    AvailableReaders: VecDeque<BinaryReader<File>>,
+    AvailableReaders: VecDeque<FileReader>,
     ActiveCount: usize,
 }

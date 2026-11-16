@@ -1,9 +1,7 @@
-use std::fs::File;
-use std::io::BufWriter;
 use std::path::Path;
 use anyhow::{Context, Result};
 use blake3::Hasher as Blake3;
-use crate::io::BinaryWriter;
+use crate::io::FileWriter;
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::toc::{FIoOffsetAndLength, FIoStoreTocCompressedBlockEntry, FIoStoreTocEntryMeta};
 use crate::toc::{FIoStoreTocEntryMetaFlags, FIoStoreTocResource};
@@ -17,8 +15,8 @@ FIoStoreWriter
 
 pub struct FIoStoreWriter
 {
-    TocAr: BinaryWriter<BufWriter<File>>,
-    CasAr: BinaryWriter<BufWriter<File>>,
+    TocAr: FileWriter,
+    CasAr: FileWriter,
     Toc: FIoStoreTocResource,
     ContainerHeader: FIoContainerHeader,
 }
@@ -35,8 +33,8 @@ pub fn New<P: AsRef<Path>>(
 {
     let TocPath = TocPath.as_ref();
 
-    let TocAr = BinaryWriter::New(BufWriter::new(File::create(TocPath)?));
-    let CasAr = BinaryWriter::New(BufWriter::new(File::create(TocPath.with_extension("ucas"))?));
+    let TocAr = FileWriter::Create(TocPath)?;
+    let CasAr = FileWriter::Create(TocPath.with_extension("ucas"))?;
 
     let Name = TocPath
         .file_stem()
@@ -57,7 +55,7 @@ pub fn WriteChunk(&mut self, ChunkId: FIoChunkId, Data: &[u8], Path: Option<&str
 
     let mut Hasher = Blake3::new();
 
-    let mut Offset = self.CasAr.Position()?;
+    let mut Offset = self.CasAr.Position();
     for Block in Data.chunks(CompressionBlockSize as usize)
     {
         self.CasAr.WriteBytes(Block)?;
@@ -108,7 +106,9 @@ pub fn Finalize(mut self) -> Result<()>
     let ContainerHeaderBytes = self.ContainerHeader.ToBytes()?;
     let ChunkId = FIoChunkId::FromContainerId(self.ContainerHeader.ContainerId);
     self.WriteChunk(ChunkId, &ContainerHeaderBytes, None)?;
-    self.Toc.Write(&mut self.TocAr)?;
+
+    let TocBytes = self.Toc.ToBytes()?;
+    self.TocAr.WriteBytes(&TocBytes)?;
 
     self.CasAr.Flush()?;
     self.TocAr.Flush()?;

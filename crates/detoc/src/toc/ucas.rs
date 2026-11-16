@@ -1,14 +1,13 @@
-use std::io::{Read, Seek, SeekFrom};
 use anyhow::Result;
-use crate::io::BinaryReader;
+use crate::io::FileReader;
 use crate::toc::{FIoStoreTocResource, TocEntryIndex};
 
 impl FIoStoreTocResource
 {
 
-pub fn ReadChunk<R: Read + Seek>(
+pub fn ReadChunk(
     &self,
-    Cas: &mut BinaryReader<R>,
+    Cas: &mut FileReader,
     EntryIndex: TocEntryIndex
 ) -> Result<Vec<u8>>
 {
@@ -60,25 +59,23 @@ pub fn ReadChunk<R: Read + Seek>(
     Ok(Data)
 }
 
-fn ReadRawBlock<'a, R: Read + Seek>(
+fn ReadRawBlock<'a>(
     &self,
-    CasAr: &mut BinaryReader<R>,
+    CasAr: &mut FileReader,
     Offset: u64,
     Size: usize,
     Buf: &'a mut [u8],
 ) -> Result<&'a [u8]>
 {
-    CasAr.Seek(SeekFrom::Start(Offset))?;
-
     if let Some(Key) = &self.EncryptionKey
     {
         let AlignedBuf = &mut Buf[..Size.next_multiple_of(16)];
-        CasAr.ReadSlice(AlignedBuf)?;
+        CasAr.ReadAt(Offset, AlignedBuf)?;
         Key.Decrypt(AlignedBuf);
     }
     else
     {
-        CasAr.ReadSlice(&mut Buf[..Size])?;
+        CasAr.ReadAt(Offset, &mut Buf[..Size])?;
     }
 
     Ok(&Buf[..Size])

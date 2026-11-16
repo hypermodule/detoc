@@ -1,4 +1,4 @@
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::SeekFrom;
 use std::ops::Range;
 use anyhow::{bail, Result, ensure};
 use crate::common::{EIoContainerHeaderVersion, EMappedNameType, EUnrealEngineObjectUE5Version};
@@ -41,8 +41,8 @@ pub struct FZenPackageHeader
 impl FZenPackageHeader
 {
 
-pub fn Read<R: Read + Seek>(
-    Ar: &mut BinaryReader<R>,
+pub fn Read(
+    Ar: &mut BinaryReader,
     ContainerHeaderVersion: EIoContainerHeaderVersion,
     PackageFileVersion: FPackageFileVersion,
     StoreEntry: Option<FFilePackageStoreEntry>
@@ -277,7 +277,7 @@ pub struct FZenPackageSummary
 impl FZenPackageSummary
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, ContainerHeaderVersion: EIoContainerHeaderVersion) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader, ContainerHeaderVersion: EIoContainerHeaderVersion) -> Result<Self>
 {
     let bHasVersioningInfo = Ar.ReadBoolean32()?;
     let HeaderSize = Ar.ReadU32()?;
@@ -324,9 +324,9 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, ContainerHeaderVersion: EI
     })
 }
 
-pub fn Write<W: Write + Seek>(
+pub fn Write(
     &self,
-    Ar: &mut BinaryWriter<W>,
+    Ar: &mut BinaryWriter,
     ContainerHeaderVersion: EIoContainerHeaderVersion
 ) -> Result<()>
 {
@@ -408,7 +408,7 @@ pub fn New(ZenVersion: EZenPackageVersion, PackageFileVersion: FPackageFileVersi
     }
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let ZenVersion = EZenPackageVersion::Read(Ar)?;
     let PackageFileVersion = FPackageFileVersion::Read(Ar)?;
@@ -418,7 +418,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { ZenVersion, PackageFileVersion, LicenseeVersion, CustomVersions })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     self.ZenVersion.Write(Ar)?;
     self.PackageFileVersion.Write(Ar)?;
@@ -450,7 +450,7 @@ impl FBulkDataMapEntry
 
 pub const SIZE: usize = 32;
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let SerialOffset = Ar.ReadI64()?;
     let DuplicateSerialOffset = Ar.ReadI64()?;
@@ -470,7 +470,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteI64(self.SerialOffset)?;
     Ar.WriteI64(self.DuplicateSerialOffset)?;
@@ -509,7 +509,7 @@ impl FExportMapEntry
 
 pub const SIZE: usize = 8 + 8 + FMappedName::SIZE + FPackageObjectIndex::SIZE * 4 + 8 + 4 + 1 + 3;
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let CookedSerialOffset = Ar.ReadU64()?;
     let CookedSerialSize = Ar.ReadU64()?;
@@ -539,7 +539,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU64(self.CookedSerialOffset)?;
     Ar.WriteU64(self.CookedSerialSize)?;
@@ -574,7 +574,7 @@ pub enum EExportFilterFlags
 impl EExportFilterFlags
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     match Ar.ReadU8()?
     {
@@ -585,7 +585,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     }
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU8(*self as u8)
 }
@@ -610,7 +610,7 @@ impl FExportBundleEntry
 
 pub const SIZE: usize = 8;
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let LocalExportIndex = Ar.ReadU32()?;
 
@@ -620,7 +620,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { LocalExportIndex, CommandType })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU32(self.LocalExportIndex)?;
     Ar.WriteU32(self.CommandType as u32)
@@ -680,7 +680,7 @@ impl FDependencyBundleHeader
 
 pub const SIZE: usize = 20;
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let FirstEntryIndex = Ar.ReadI32()?;
     let CreateBeforeCreateDependencies = Ar.ReadU32()?;
@@ -698,7 +698,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteI32(self.FirstEntryIndex)?;
     Ar.WriteU32(self.CreateBeforeCreateDependencies)?;
@@ -726,13 +726,13 @@ impl FDependencyBundleEntry
 
 pub const SIZE: usize = FPackageIndex::SIZE;
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let LocalImportOrExportIndex = FPackageIndex::Read(Ar)?;
     Ok(Self { LocalImportOrExportIndex })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     self.LocalImportOrExportIndex.Write(Ar)
 }
@@ -755,7 +755,7 @@ pub struct FInternalDependencyArc
 impl FInternalDependencyArc
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let FromExportBundleIndex = Ar.ReadI32()?;
     let ToExportBundleIndex = Ar.ReadI32()?;
@@ -763,7 +763,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { FromExportBundleIndex, ToExportBundleIndex })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteI32(self.FromExportBundleIndex)?;
     Ar.WriteI32(self.ToExportBundleIndex)
@@ -788,7 +788,7 @@ pub struct FExternalDependencyArc
 impl FExternalDependencyArc
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let FromImportIndex = Ar.ReadI32()?;
 
@@ -800,7 +800,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { FromImportIndex, FromCommandType, ToExportBundleIndex })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteI32(self.FromImportIndex)?;
     Ar.WriteU8(self.FromCommandType as u8)?;
@@ -828,7 +828,7 @@ impl FExportBundleHeader
 
 pub const SIZE: usize = 8 + 4 + 4;
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let SerialOffset = Ar.ReadU64()?;
     let FirstEntryIndex = Ar.ReadU32()?;
@@ -837,7 +837,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { SerialOffset, FirstEntryIndex, EntryCount })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU64(self.SerialOffset)?;
     Ar.WriteU32(self.FirstEntryIndex)?;
@@ -857,7 +857,7 @@ struct FZenPackageImportedPackageNames;
 impl FZenPackageImportedPackageNames
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Vec<String>>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Vec<String>>
 {
     let mut ImportedPackageNames = FNameMap::ReadNameBatch(Ar)?;
     let ImportedPackageNameNumbers = Ar.ReadArray(ImportedPackageNames.len(), BinaryReader::ReadU32)?;
@@ -873,7 +873,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Vec<String>>
     Ok(ImportedPackageNames)
 }
 
-pub fn Write<W: Write + Seek>(Ar: &mut BinaryWriter<W>, PackageNames: &[String]) -> Result<()>
+pub fn Write(Ar: &mut BinaryWriter, PackageNames: &[String]) -> Result<()>
 {
     let mut ImportedPackageNames = Vec::with_capacity(PackageNames.len());
     let mut ImportedPackageNameNumbers = Vec::with_capacity(PackageNames.len());
@@ -899,7 +899,7 @@ Serialization helpers
 ================
 */
 
-impl<R: Read + Seek> BinaryReader<R>
+impl BinaryReader<'_>
 {
 
 fn SeekRelativeTo(&mut self, BaseOffset: u64, RelOffset: i32) -> Result<u64>
@@ -924,4 +924,4 @@ where
     self.ReadArray(ElemCount, ReadElem)
 }
 
-} // impl<R: Read + Seek> BinaryReader<R>
+} // impl BinaryReader<'_>

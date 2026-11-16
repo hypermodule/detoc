@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result, Context, ensure};
 use crate::io::{BinaryReader, BinaryWriter};
 use crate::common::{EMappedNameType, FMappedName, FNameMap};
@@ -22,7 +21,7 @@ pub struct ZenScriptObjects
 impl ZenScriptObjects
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let GlobalNameMap = FNameMap::Read(Ar, EMappedNameType::Global)?;
     let ScriptObjects = Ar.ReadTArray(FScriptObjectEntry::Read)?;
@@ -35,7 +34,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { GlobalNameMap, ScriptObjects, ScriptObjectLookup })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     self.GlobalNameMap.Write(Ar)?;
     Ar.WriteTArray(&self.ScriptObjects, FScriptObjectEntry::Write)?;
@@ -63,7 +62,7 @@ pub struct FScriptObjectEntry
 impl FScriptObjectEntry
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let ObjectName = FMappedName::Read(Ar)?;
     let GlobalIndex = FPackageObjectIndex::Read(Ar)?;
@@ -73,7 +72,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { ObjectName, GlobalIndex, OuterIndex, CdoClassIndex })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     self.ObjectName.Write(Ar)?;
     self.GlobalIndex.Write(Ar)?;
@@ -195,13 +194,13 @@ pub fn ToRaw(&self) -> u64
     }
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let TypeAndIndex = Ar.ReadU64()?;
     Self::FromRaw(TypeAndIndex)
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     let TypeAndIndex = self.ToRaw();
     Ar.WriteU64(TypeAndIndex)?;
@@ -307,8 +306,6 @@ mod Tests
 {
 
 use std::fs;
-use std::fs::File;
-use std::io::{BufReader, Cursor};
 use rstest::rstest;
 use crate::io::BinaryReader;
 use super::*;
@@ -316,8 +313,8 @@ use super::*;
 #[test]
 fn TestCanReadScriptObjectsUE5_3() -> Result<()>
 {
-    let File = File::open("tests/UE5_3/ScriptObjects.bin")?;
-    let mut Reader = BinaryReader::New(BufReader::new(File))?;
+    let Bytes = fs::read("tests/UE5_3/ScriptObjects.bin")?;
+    let mut Reader = BinaryReader::New(&Bytes);
     let ScriptObjects = ZenScriptObjects::Read(&mut Reader)?;
     assert_eq!(ScriptObjects.ScriptObjects.len(), 30_977);
 
@@ -334,12 +331,12 @@ fn TestCanReadScriptObjectsUE5_3() -> Result<()>
 fn TestScriptObjectsRoundTrip(#[case] ScriptObjectsPath: &str) -> Result<()>
 {
     let OriginalBytes = fs::read(ScriptObjectsPath)?;
-    let mut Reader = BinaryReader::New(Cursor::new(&OriginalBytes))?;
+    let mut Reader = BinaryReader::New(&OriginalBytes);
     let ScriptObjects = ZenScriptObjects::Read(&mut Reader)?;
 
-    let mut NewBytes = Vec::new();
-    let mut BinaryWriter = BinaryWriter::New(Cursor::new(&mut NewBytes));
+    let mut BinaryWriter = BinaryWriter::New();
     ScriptObjects.Write(&mut BinaryWriter)?;
+    let NewBytes = BinaryWriter.IntoBytes();
 
     assert_eq!(OriginalBytes, NewBytes);
 

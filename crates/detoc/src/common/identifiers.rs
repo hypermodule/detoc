@@ -1,6 +1,5 @@
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
-use std::io::{Read, Seek, Write};
 use anyhow::{Result, bail};
 use hex::ToHex;
 use crate::io::{BinaryReader, BinaryWriter};
@@ -24,7 +23,7 @@ pub struct FGuid
 impl FGuid
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let A = Ar.ReadU32()?;
     let B = Ar.ReadU32()?;
@@ -34,7 +33,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { A, B, C, D })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU32(self.A)?;
     Ar.WriteU32(self.B)?;
@@ -70,13 +69,13 @@ pub struct FSHAHash([u8; 20]);
 impl FSHAHash
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let Hash = Ar.ReadFixedBytes::<20>()?;
     Ok(Self(Hash))
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteBytes(&self.0)?;
     Ok(())
@@ -166,13 +165,13 @@ pub fn Raw(&self) -> u64
     self.0
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let PackageId = Ar.ReadU64()?;
     Ok(Self(PackageId))
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU64(self.0)
 }
@@ -206,13 +205,13 @@ pub fn Raw(&self) -> u64
     self.0
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let IoContainerId = Ar.ReadU64()?;
     Ok(Self(IoContainerId))
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU64(self.0)
 }
@@ -277,7 +276,7 @@ pub fn FromContainerId(ContainerId: FIoContainerId) -> Self
     Self::New(ContainerId.Raw(), ChunkIndex, EIoChunkType::ContainerHeader)
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let Id = Ar.ReadFixedBytes::<12>()?;
 
@@ -287,7 +286,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { Id })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteBytes(&self.Id)
 }
@@ -418,13 +417,13 @@ pub fn ToRaw(&self) -> i32
     }
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let PackageIndex = Ar.ReadI32()?;
     Ok(FPackageIndex::FromRaw(PackageIndex))
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     let PackageIndex = self.ToRaw();
     Ar.WriteI32(PackageIndex)

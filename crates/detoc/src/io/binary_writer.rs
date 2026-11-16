@@ -1,34 +1,34 @@
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Cursor, Seek, SeekFrom, Write};
 use anyhow::{bail, Result};
 use byteorder::{WriteBytesExt, BE, LE};
 
-pub struct BinaryWriter<W: Write + Seek>
+#[derive(Default)]
+pub struct BinaryWriter
 {
-    Stream: W,
+    Stream: Cursor<Vec<u8>>,
 }
 
-impl<W: Write + Seek> BinaryWriter<W>
+impl BinaryWriter
 {
 
-pub fn New(Stream: W) -> Self
+pub fn New() -> Self
 {
-    Self { Stream }
+    Self { Stream: Cursor::new(Vec::new()) }
 }
 
-pub fn Position(&mut self) -> Result<u64>
+pub fn IntoBytes(self) -> Vec<u8>
 {
-    Ok(self.Stream.stream_position()?)
+    self.Stream.into_inner()
+}
+
+pub fn Position(&self) -> u64
+{
+    self.Stream.position()
 }
 
 pub fn Seek(&mut self, Position: SeekFrom) -> Result<u64>
 {
     Ok(self.Stream.seek(Position)?)
-}
-
-pub fn Flush(&mut self) -> Result<()>
-{
-    self.Stream.flush()?;
-    Ok(())
 }
 
 pub fn WriteU8(&mut self, Value: u8) -> Result<()>

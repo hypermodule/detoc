@@ -1,4 +1,3 @@
-use std::io::{Read, Seek, Write};
 use anyhow::{bail, Result, Context, ensure};
 use bitflags::bitflags;
 use crate::io::{BinaryReader, BinaryWriter};
@@ -43,7 +42,7 @@ impl FIoStoreTocHeader
 pub const MAGIC: [u8; 16] = *b"-==--==--==--==-";
 pub const TOC_HEADER_SIZE: u32 = 144;
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let TocMagic = Ar.ReadFixedBytes::<16>()?;
     if TocMagic != Self::MAGIC
@@ -112,7 +111,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteBytes(&self.TocMagic)?;
     self.Version.Write(Ar)?;
@@ -171,7 +170,7 @@ pub fn New(Offset: u64, Length: u64) -> Self
     Self { Offset, Length }
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let Data = Ar.ReadFixedBytes::<10>()?;
 
@@ -186,7 +185,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Self { Offset, Length })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     assert!(self.Offset <= Self::U40_MAX, "Offset is too large");
     assert!(self.Length <= Self::U40_MAX, "Length is too large");
@@ -249,7 +248,7 @@ pub fn New(Offset: u64, CompressedSize: u32, UncompressedSize: u32, CompressionM
     }
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let [OF0, OF1, OF2, OF3, OF4, CS0, CS1, CS2, US0, US1, US2, CMI] = Ar.ReadFixedBytes::<12>()?;
 
@@ -266,7 +265,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     assert!(self.Offset <= Self::U40_MAX, "Offset is too large: {}", self.Offset);
     assert!(self.CompressedSize <= Self::U24_MAX, "CompressedSize is too large: {}", self.CompressedSize);
@@ -332,7 +331,7 @@ pub fn New(ChunkHash: FIoChunkHash, Flags: FIoStoreTocEntryMetaFlags) -> Self
     Self { ChunkHash, Flags }
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, Version: EIoStoreTocVersion) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader, Version: EIoStoreTocVersion) -> Result<Self>
 {
     if Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
     {
@@ -353,7 +352,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, Version: EIoStoreTocVersio
     }
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>, Version: EIoStoreTocVersion) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter, Version: EIoStoreTocVersion) -> Result<()>
 {
     if Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
     {
@@ -406,7 +405,7 @@ bitflags!
 impl EIoContainerFlags
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let Bits = Ar.ReadU8()?;
 
@@ -416,7 +415,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Flags)
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU8(self.bits())?;
     Ok(())
@@ -443,7 +442,7 @@ bitflags!
 impl FIoStoreTocEntryMetaFlags
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let Bits = Ar.ReadU8()?;
 
@@ -453,7 +452,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>) -> Result<Self>
     Ok(Flags)
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     Ar.WriteU8(self.bits())?;
     Ok(())

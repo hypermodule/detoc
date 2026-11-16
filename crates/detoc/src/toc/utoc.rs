@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, Read, Seek, Write};
+use std::fs;
 use std::path::Path;
 use anyhow::{Result, Context};
 use blake3::Hasher as Blake3;
@@ -115,9 +114,21 @@ pub fn AddChunkEntry(
 
 pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
 {
-    let File = File::open(Path)?;
-    let mut Reader = BinaryReader::New(BufReader::new(File))?;
+    let Bytes = fs::read(Path)?;
+    Self::FromBytes(&Bytes, AesKeys)
+}
+
+pub fn FromBytes(Bytes: &[u8], AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+{
+    let mut Reader = BinaryReader::New(Bytes);
     Self::Read(&mut Reader, AesKeys)
+}
+
+pub fn ToBytes(&self) -> Result<Vec<u8>>
+{
+    let mut Writer = BinaryWriter::New();
+    self.Write(&mut Writer)?;
+    Ok(Writer.IntoBytes())
 }
 
 pub fn MountedPath(&self, ChunkId: &FIoChunkId) -> Option<String>
@@ -149,7 +160,7 @@ pub fn CompressionMethod(&self, CompressionMethodIndex: usize) -> Option<Compres
     }
 }
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
 {
     let Header = FIoStoreTocHeader::Read(Ar)?;
 
@@ -249,7 +260,7 @@ pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, AesKeys: &HashMap<FGuid, A
     })
 }
 
-pub fn Write<W: Write + Seek>(&self, Ar: &mut BinaryWriter<W>) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     let mut ContainerFlags = EIoContainerFlags::Indexed;
     if !self.CompressionMethods.is_empty()
@@ -329,7 +340,7 @@ pub struct TocSignatures
 impl TocSignatures
 {
 
-pub fn Read<R: Read + Seek>(Ar: &mut BinaryReader<R>, TocCompressedBlockEntryCount: u32) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader, TocCompressedBlockEntryCount: u32) -> Result<Self>
 {
     let HashSize = Ar.ReadU32()?;
     let TocSignature = Ar.ReadBytes(HashSize as usize)?;
@@ -357,8 +368,8 @@ pub struct TocOnDemandMeta
 impl TocOnDemandMeta
 {
 
-pub fn Read<R: Read + Seek>(
-    Ar: &mut BinaryReader<R>,
+pub fn Read(
+    Ar: &mut BinaryReader,
     TocEntryCount: u32,
     TocCompressedBlockEntryCount: u32,
 ) -> Result<Self>
