@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::path::Path;
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 
 pub struct FileReader
 {
@@ -13,7 +13,8 @@ impl FileReader
 
 pub fn Open(Path: impl AsRef<Path>) -> Result<Self>
 {
-    let File = File::open(Path)?;
+    let Path = Path.as_ref();
+    let File = File::open(Path).with_context(|| format!("Failed to open {:?}", Path))?;
     let Length = File.metadata()?.len();
 
     Ok(Self { File, Length })
