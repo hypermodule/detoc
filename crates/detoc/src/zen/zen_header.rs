@@ -293,16 +293,16 @@ pub fn Write(
         Ar.WriteArray(&self.BulkData, FBulkDataMapEntry::Write)?;
     }
 
-    Summary.ImportedPublicExportHashesOffset = Ar.RelativePosition(SummaryOffset)?;
+    Summary.ImportedPublicExportHashesOffset = Ar.PositionRelativeTo(SummaryOffset)?;
     Ar.WriteArray(&self.ImportedPublicExportHashes, |&Hash, Writer| Writer.WriteU64(Hash))?;
 
-    Summary.ImportMapOffset = Ar.RelativePosition(SummaryOffset)?;
+    Summary.ImportMapOffset = Ar.PositionRelativeTo(SummaryOffset)?;
     Ar.WriteArray(&self.ImportMap, FPackageObjectIndex::Write)?;
 
-    Summary.ExportMapOffset = Ar.RelativePosition(SummaryOffset)?;
+    Summary.ExportMapOffset = Ar.PositionRelativeTo(SummaryOffset)?;
     Ar.WriteArray(&self.ExportMap, FExportMapEntry::Write)?;
 
-    Summary.ExportBundleEntriesOffset = Ar.RelativePosition(SummaryOffset)?;
+    Summary.ExportBundleEntriesOffset = Ar.PositionRelativeTo(SummaryOffset)?;
     Ar.WriteArray(&self.ExportBundleEntries, FExportBundleEntry::Write)?;
 
     StoreEntry.ImportedPackages = self.ImportedPackages.clone();
@@ -310,20 +310,20 @@ pub fn Write(
 
     if ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo
     {
-        Summary.DependencyBundleHeadersOffset = Ar.RelativePosition(SummaryOffset)?;
+        Summary.DependencyBundleHeadersOffset = Ar.PositionRelativeTo(SummaryOffset)?;
         Ar.WriteArray(&self.DependencyBundleHeaders, FDependencyBundleHeader::Write)?;
 
-        Summary.DependencyBundleEntriesOffset = Ar.RelativePosition(SummaryOffset)?;
+        Summary.DependencyBundleEntriesOffset = Ar.PositionRelativeTo(SummaryOffset)?;
         Ar.WriteArray(&self.DependencyBundleEntries, FDependencyBundleEntry::Write)?;
 
-        Summary.ImportedPackageNamesOffset = Ar.RelativePosition(SummaryOffset)?;
+        Summary.ImportedPackageNamesOffset = Ar.PositionRelativeTo(SummaryOffset)?;
         FZenPackageImportedPackageNames::Write(Ar, &self.ImportedPackageNames)?;
     }
     else
     {
         StoreEntry.ExportCount = i32::try_from(self.ExportMap.len())?;
 
-        Summary.GraphDataOffset = Ar.RelativePosition(SummaryOffset)?;
+        Summary.GraphDataOffset = Ar.PositionRelativeTo(SummaryOffset)?;
 
         StoreEntry.ExportBundleCount = i32::try_from(self.ExportBundleHeaders.len())?;
         Ar.WriteArray(&self.ExportBundleHeaders, FExportBundleHeader::Write)?;
@@ -1045,7 +1045,7 @@ where
 impl BinaryWriter
 {
 
-fn RelativePosition(&self, BaseOffset: u64) -> Result<i32>
+fn PositionRelativeTo(&self, BaseOffset: u64) -> Result<i32>
 {
     Ok(i32::try_from(self.Position() - BaseOffset)?)
 }
