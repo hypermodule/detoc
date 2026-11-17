@@ -246,7 +246,159 @@ pub fn Read(
     })
 }
 
-// TODO: Write method
+pub fn Write(
+    &self,
+    Ar: &mut BinaryWriter,
+    ContainerHeaderVersion: EIoContainerHeaderVersion,
+    StoreEntry: &mut FFilePackageStoreEntry
+) -> Result<()>
+{
+    let mut Summary = self.Summary;
+    Summary.bHasVersioningInfo = !self.bIsUnversioned;
+
+    // Reserve space for summary (we will seek back to it once we have the necessary data)
+    let SummaryOffset = Ar.Position();
+    Summary.Write(Ar, ContainerHeaderVersion)?;
+
+    if Summary.bHasVersioningInfo
+    {
+        self.VersioningInfo.Write(Ar)?;
+    }
+
+    let PackageFileVersion = self.VersioningInfo.PackageFileVersion;
+
+    let CellImportExportMapDataOffset = Ar.Position();
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::VerseCells as i32
+    {
+        // Reserve space for offsets so that we can seek back and fill them in later
+        Ar.WriteI32(0)?; // CellImportMapOffset
+        Ar.WriteI32(0)?; // CellExportMapOffset
+    }
+
+    self.NameMap.Write(Ar)?;
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::DataResources as i32
+    {
+        // Write padding for UE 5.4+
+        if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::PropertyTagCompleteTypeName as i32
+        {
+            let RelPos = Ar.Position() - SummaryOffset;
+            let PadSize = RelPos.next_multiple_of(8) - RelPos;
+            Ar.WriteU64(PadSize)?;
+            Ar.WriteZeros(PadSize as usize)?;
+        }
+
+        let SizeOffset = Ar.Position();
+        Ar.WriteI64(0)?; // BulkDataMapSize placeholder
+
+        let BulkDataMapStart = Ar.Position();
+
+        // Serialize BulkDataMap
+        for BulkDataMapEntry in &self.BulkData
+        {
+            BulkDataMapEntry.Write(Ar)?;
+        }
+
+        let BulkDataMapEnd = Ar.Position();
+
+        // Seek back and patch BulkDataMapSize
+        Ar.Seek(SeekFrom::Start(SizeOffset))?;
+        Ar.WriteI64(i64::try_from(BulkDataMapEnd - BulkDataMapStart)?)?;
+        Ar.Seek(SeekFrom::Start(BulkDataMapEnd))?;
+    }
+
+    Summary.ImportedPublicExportHashesOffset = Ar.RelativePosition(SummaryOffset)?;
+    for PublicExportHash in &self.ImportedPublicExportHashes
+    {
+        Ar.WriteU64(*PublicExportHash)?;
+    }
+
+    Summary.ImportMapOffset = Ar.RelativePosition(SummaryOffset)?;
+    for ImportMapPackageIndex in &self.ImportMap
+    {
+        ImportMapPackageIndex.Write(Ar)?;
+    }
+
+    Summary.ExportMapOffset = Ar.RelativePosition(SummaryOffset)?;
+    for ExportMapEntry in &self.ExportMap
+    {
+        ExportMapEntry.Write(Ar)?;
+    }
+
+    Summary.ExportBundleEntriesOffset = Ar.RelativePosition(SummaryOffset)?;
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::VerseCells as i32
+    {
+        // Go back and patch Cell offsets
+        let CurrentPosition = Ar.Position();
+        Ar.Seek(SeekFrom::Start(CellImportExportMapDataOffset))?;
+        Ar.WriteI32(Summary.ExportBundleEntriesOffset)?;
+        Ar.WriteI32(Summary.ExportBundleEntriesOffset)?;
+        Ar.Seek(SeekFrom::Start(CurrentPosition))?;
+    }
+
+    for ExportBundleEntry in &self.ExportBundleEntries
+    {
+        ExportBundleEntry.Write(Ar)?;
+    }
+
+    StoreEntry.ImportedPackages = self.ImportedPackages.clone();
+    StoreEntry.ShaderMapHashes = self.ShaderMapHashes.clone();
+
+    if ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo
+    {
+        Summary.DependencyBundleHeadersOffset = Ar.RelativePosition(SummaryOffset)?;
+        for DependencyBundleHeader in &self.DependencyBundleHeaders
+        {
+            DependencyBundleHeader.Write(Ar)?;
+        }
+
+        Summary.DependencyBundleEntriesOffset = Ar.RelativePosition(SummaryOffset)?;
+        for DependencyBundleEntry in &self.DependencyBundleEntries
+        {
+            DependencyBundleEntry.Write(Ar)?;
+        }
+
+        Summary.ImportedPackageNamesOffset = Ar.RelativePosition(SummaryOffset)?;
+        FZenPackageImportedPackageNames::Write(Ar, &self.ImportedPackageNames)?;
+    }
+    else
+    {
+        StoreEntry.ExportCount = i32::try_from(self.ExportMap.len())?;
+
+        Summary.GraphDataOffset = Ar.RelativePosition(SummaryOffset)?;
+
+        StoreEntry.ExportBundleCount = i32::try_from(self.ExportBundleHeaders.len())?;
+        for ExportBundleHeader in &self.ExportBundleHeaders
+        {
+            ExportBundleHeader.Write(Ar)?;
+        }
+
+        Ar.WriteTArray(&self.InternalDependencyArcs, FInternalDependencyArc::Write)?;
+
+        for ImportedPackageId in &self.ImportedPackages
+        {
+            // Find all arcs that map to this package
+            let ImportedPackageArcs: Vec<FExternalDependencyArc> = self.ExternalPackageDependencies
+                .iter()
+                .filter(|Dep| &Dep.FromPackageId == ImportedPackageId)
+                .flat_map(|Dep| Dep.ExternalDependencyArcs.iter().cloned())
+                .collect();
+
+            Ar.WriteTArray(&ImportedPackageArcs, FExternalDependencyArc::Write)?;
+        }
+    }
+
+    let PackageHeaderEndOffset = Ar.Position();
+    Summary.HeaderSize = u32::try_from(PackageHeaderEndOffset - SummaryOffset)?;
+
+    // Go back and write the now populated summary
+    Ar.Seek(SeekFrom::Start(SummaryOffset))?;
+    Summary.Write(Ar, ContainerHeaderVersion)?;
+    Ar.Seek(SeekFrom::Start(PackageHeaderEndOffset))?;
+
+    Ok(())
+}
 
 } // impl FZenPackageHeader
 
@@ -925,3 +1077,13 @@ where
 }
 
 } // impl BinaryReader<'_>
+
+impl BinaryWriter
+{
+
+fn RelativePosition(&self, BaseOffset: u64) -> Result<i32>
+{
+    Ok(i32::try_from(self.Position() - BaseOffset)?)
+}
+
+} // impl BinaryWriter

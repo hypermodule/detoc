@@ -154,15 +154,25 @@ pub fn WriteNullPaddedUtf8String(&mut self, Value: &str, FixedSize: usize) -> Re
         bail!("String length ({}) exceeds fixed buffer size ({})", Bytes.len(), FixedSize);
     }
 
-    self.WriteBytes(Bytes)?;
+    self.WriteUtf8String(Value)?;
+    self.WriteZeros(FixedSize - Bytes.len())?;
 
-    let Padding = FixedSize - Bytes.len();
-    if Padding > 0
+    Ok(())
+}
+
+pub fn WriteZeros(&mut self, Count: usize) -> Result<()>
+{
+    // Write in chunks to avoid allocating
+    const CHUNK: [u8; 64] = [0; 64];
+    
+    let mut Remaining = Count;
+    while Remaining > 0
     {
-        let Zeros = vec![0u8; Padding];
-        self.WriteBytes(&Zeros)?;
+        let WriteLen = Remaining.min(CHUNK.len());
+        self.WriteBytes(&CHUNK[..WriteLen])?;
+        Remaining -= WriteLen;
     }
-
+    
     Ok(())
 }
 
