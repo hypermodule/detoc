@@ -3,9 +3,9 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use anyhow::{bail, Context, Result};
-use crate::io::AesKey;
+use crate::io::{AesKey, FileReader};
 use crate::toc::{FIoStoreTocResource, TocEntryIndex};
-use crate::container::{FFilePackageStoreEntry, FIoContainerHeader, FilePool};
+use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::common::{EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
 use crate::common::{FIoChunkHash, FIoChunkId, FPackageId};
 
@@ -130,7 +130,7 @@ pub struct FIoStoreContainer
 {
     pub Name: String,
     pub Toc: FIoStoreTocResource,
-    pub Cas: FilePool,
+    pub Cas: FileReader,
     pub ContainerHeader: Option<FIoContainerHeader>,
 }
 
@@ -149,14 +149,14 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, AesKeys: &HashMap<FGuid, AesKey>) -> Res
 
     let Toc = FIoStoreTocResource::ReadFromFile(TocPath, AesKeys)?;
 
-    let Cas = FilePool::New(TocPath.with_extension("ucas"), rayon::max_num_threads())?;
+    let Cas = FileReader::Open(TocPath.with_extension("ucas"))?;
 
     let HeaderChunkId = FIoChunkId::FromContainerId(Toc.ContainerId);
     let ContainerHeader = match Toc.ChunkIdMap.get(&HeaderChunkId)
     {
         Some(&EntryIndex) =>
         {
-            let Data = Toc.ReadChunk(Cas.Acquire()?.Reader(), EntryIndex)?;
+            let Data = Toc.ReadChunk(&Cas, EntryIndex)?;
             let Header = FIoContainerHeader::FromBytes(&Data).context("Failed to parse container header")?;
             Some(Header)
         }
@@ -168,10 +168,8 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, AesKeys: &HashMap<FGuid, AesKey>) -> Res
 
 pub fn ReadChunkByIndex(&self, EntryIndex: TocEntryIndex) -> Result<Vec<u8>>
 {
-    let mut CasFile = self.Cas.Acquire()?;
-
     self.Toc
-        .ReadChunk(CasFile.Reader(), EntryIndex)
+        .ReadChunk(&self.Cas, EntryIndex)
         .with_context(|| format!("Failed to read chunk {} from container {:?}", EntryIndex, self.Name))
 }
 

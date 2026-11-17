@@ -7,7 +7,7 @@ impl FIoStoreTocResource
 
 pub fn ReadChunk(
     &self,
-    Cas: &mut FileReader,
+    Cas: &FileReader,
     EntryIndex: TocEntryIndex
 ) -> Result<Vec<u8>>
 {
@@ -61,7 +61,7 @@ pub fn ReadChunk(
 
 fn ReadRawBlock<'a>(
     &self,
-    CasAr: &mut FileReader,
+    CasAr: &FileReader,
     Offset: u64,
     Size: usize,
     Buf: &'a mut [u8],

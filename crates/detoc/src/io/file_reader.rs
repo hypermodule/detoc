@@ -1,5 +1,4 @@
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use anyhow::{bail, Result};
 
@@ -25,7 +24,7 @@ pub fn Length(&self) -> u64
     self.Length
 }
 
-pub fn ReadAt(&mut self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
+pub fn ReadAt(&self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
 {
     let End = Offset.saturating_add(Buffer.len() as u64);
     if End > self.Length
@@ -38,9 +37,34 @@ pub fn ReadAt(&mut self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
         );
     }
 
-    // TODO(perf): Use positioned-io crate?
-    self.File.seek(SeekFrom::Start(Offset))?;
-    self.File.read_exact(Buffer)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        self.File.read_exact_at(Buffer, Offset)?;
+    }
+
+    #[cfg(windows)]
+    {
+        use std::io::{Error, ErrorKind};
+        use std::os::windows::fs::FileExt;
+
+        let mut Offset = Offset;
+        let mut Buffer = Buffer;
+        while !Buffer.is_empty()
+        {
+            match self.File.seek_read(Buffer, Offset)
+            {
+                Ok(0) => return Err(Error::from(ErrorKind::UnexpectedEof).into()),
+                Ok(BytesRead) =>
+                {
+                    Buffer = &mut Buffer[BytesRead..];
+                    Offset += BytesRead as u64;
+                }
+                Err(ref Err) if Err.kind() == ErrorKind::Interrupted => {}
+                Err(Err) => return Err(Err.into()),
+            }
+        }
+    }
 
     Ok(())
 }
