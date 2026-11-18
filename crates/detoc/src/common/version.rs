@@ -1,6 +1,6 @@
-use anyhow::{bail, Result};
-use crate::io::{BinaryReader, BinaryWriter};
+use anyhow::{Result, bail};
 use crate::common::FGuid;
+use crate::io::{BinaryReader, BinaryWriter};
 
 /*
 ================
@@ -75,6 +75,22 @@ pub fn PackageFileVersion(self) -> FPackageFileVersion
     };
 
     FPackageFileVersion::New(FileVersionUE5)
+}
+
+pub fn FromString(Value: &str) -> Result<Self>
+{
+    match Value.to_ascii_uppercase().as_str()
+    {
+        "UE5_0" => Ok(EngineVersion::UE5_0),
+        "UE5_1" => Ok(EngineVersion::UE5_1),
+        "UE5_2" => Ok(EngineVersion::UE5_2),
+        "UE5_3" => Ok(EngineVersion::UE5_3),
+        "UE5_4" => Ok(EngineVersion::UE5_4),
+        "UE5_5" => Ok(EngineVersion::UE5_5),
+        "UE5_6" => Ok(EngineVersion::UE5_6),
+        "UE5_7" => Ok(EngineVersion::UE5_7),
+        _ => bail!("Unsupported engine version: '{}'", Value),
+    }
 }
 
 } // impl EngineVersion

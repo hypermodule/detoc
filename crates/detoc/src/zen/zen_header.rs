@@ -1051,3 +1051,45 @@ fn PositionRelativeTo(&self, BaseOffset: u64) -> Result<i32>
 }
 
 } // impl BinaryWriter
+
+/*
+================
+Tests
+================
+*/
+
+#[cfg(test)]
+mod Tests
+{
+    use std::fs;
+    use anyhow::Context;
+    use rstest::rstest;
+    use crate::common::EngineVersion;
+    use super::*;
+
+    #[rstest]
+    #[case(EngineVersion::UE5_4, "tests/UE5_4/BP_ThirdPersonCharacter.uheader")]
+    #[case(EngineVersion::UE5_4, "tests/UE5_4/EFruit.uheader")]
+    #[case(EngineVersion::UE5_5, "tests/UE5_5/BP_ThirdPersonCharacter.uheader")]
+    #[case(EngineVersion::UE5_6, "tests/UE5_6/BP_ThirdPersonCharacter.uheader")]
+    #[case(EngineVersion::UE5_7, "tests/UE5_7/BP_ThirdPersonCharacter.uheader")]
+    fn TestZenPackageHeaderRoundTrip(#[case] EngineVersion: EngineVersion, #[case] ZenHeaderPath: &str) -> Result<()>
+    {
+        let ContainerHeaderVersion = EngineVersion.ContainerHeaderVersion();
+        let PackageFileVersion = EngineVersion.PackageFileVersion();
+
+        let OriginalHeaderBytes = fs::read(ZenHeaderPath).with_context(|| format!("Failed to open {:?}", ZenHeaderPath))?;
+        let mut Reader = BinaryReader::New(&OriginalHeaderBytes);
+        let ZenHeader = FZenPackageHeader::Read(&mut Reader, ContainerHeaderVersion, PackageFileVersion, None)?;
+
+        let mut Writer = BinaryWriter::New();
+        let mut StoreEntry = FFilePackageStoreEntry::default();
+        ZenHeader.Write(&mut Writer, ContainerHeaderVersion, &mut StoreEntry)?;
+        let NewContainerHeaderBytes = Writer.IntoBytes();
+
+        assert_eq!(OriginalHeaderBytes, NewContainerHeaderBytes);
+
+        Ok(())
+    }
+
+} // mod Tests
