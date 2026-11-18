@@ -21,6 +21,64 @@ pub enum EngineVersion
     UE5_7,
 }
 
+impl EngineVersion
+{
+
+pub fn TocVersion(self) -> EIoStoreTocVersion
+{
+    use EngineVersion::*;
+
+    match self
+    {
+        UE5_0 => EIoStoreTocVersion::PerfectHashWithOverflow,
+        UE5_1 => EIoStoreTocVersion::PerfectHashWithOverflow,
+        UE5_2 => EIoStoreTocVersion::PerfectHashWithOverflow,
+        UE5_3 => EIoStoreTocVersion::PerfectHashWithOverflow,
+        UE5_4 => EIoStoreTocVersion::OnDemandMetaData,
+        UE5_5 => EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash,
+        UE5_6 => EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash,
+        UE5_7 => EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash,
+    }
+}
+
+pub fn ContainerHeaderVersion(self) -> EIoContainerHeaderVersion
+{
+    use EngineVersion::*;
+
+    match self
+    {
+        UE5_0 => EIoContainerHeaderVersion::LocalizedPackages,
+        UE5_1 => EIoContainerHeaderVersion::OptionalSegmentPackages,
+        UE5_2 => EIoContainerHeaderVersion::OptionalSegmentPackages,
+        UE5_3 => EIoContainerHeaderVersion::NoExportInfo,
+        UE5_4 => EIoContainerHeaderVersion::NoExportInfo,
+        UE5_5 => EIoContainerHeaderVersion::SoftPackageReferences,
+        UE5_6 => EIoContainerHeaderVersion::SoftPackageReferencesOffset,
+        UE5_7 => EIoContainerHeaderVersion::SoftPackageReferencesOffset,
+    }
+}
+
+pub fn PackageFileVersion(self) -> FPackageFileVersion
+{
+    use EngineVersion::*;
+
+    let FileVersionUE5 = match self
+    {
+        UE5_0 => EUnrealEngineObjectUE5Version::LargeWorldCoordinates,
+        UE5_1 => EUnrealEngineObjectUE5Version::AddSoftObjectPathList,
+        UE5_2 => EUnrealEngineObjectUE5Version::DataResources,
+        UE5_3 => EUnrealEngineObjectUE5Version::DataResources,
+        UE5_4 => EUnrealEngineObjectUE5Version::PropertyTagCompleteTypeName,
+        UE5_5 => EUnrealEngineObjectUE5Version::AssetRegistryPackageBuildDependencies,
+        UE5_6 => EUnrealEngineObjectUE5Version::OsSubObjectShadowSerialization,
+        UE5_7 => EUnrealEngineObjectUE5Version::ImportTypeHierarchies,
+    };
+
+    FPackageFileVersion::New(FileVersionUE5)
+}
+
+} // impl EngineVersion
+
 /*
 ================
 EIoStoreTocVersion
