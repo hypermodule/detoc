@@ -5,3 +5,4 @@ pub mod common;
 pub mod toc;
 pub mod container;
 pub mod zen;
+pub mod legacy;
