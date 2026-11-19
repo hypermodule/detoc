@@ -114,7 +114,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     let Signature = Ar.ReadU32()?;
     if Signature != Self::MAGIC
     {
-        bail!("Unsupported container header signature: 0x{:08x}", Signature);
+        bail!("Unsupported container header magic: 0x{:08x}", Signature);
     }
 
     let Version = EIoContainerHeaderVersion::Read(Ar)?;

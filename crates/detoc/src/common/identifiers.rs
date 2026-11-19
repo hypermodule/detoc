@@ -63,7 +63,7 @@ FSHAHash
 ================
 */
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct FSHAHash([u8; 20]);
 
 impl FSHAHash

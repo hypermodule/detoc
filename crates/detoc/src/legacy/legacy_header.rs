@@ -7,11 +7,273 @@ use crate::common::{FPackageFileVersion, FPackageIndex, SplitNameWithNumber};
 
 /*
 ================
+FLegacyPackageHeader
+================
+*/
+
+#[derive(Debug, Copy, Clone, Default)]
+pub struct FLegacyPackageHeader
+{
+
+}
+
+impl FLegacyPackageHeader
+{
+
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+{
+    todo!()
+}
+
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+{
+    todo!()
+}
+
+} // impl FLegacyPackageHeader
+
+/*
+================
 FLegacyPackageFileSummary
 ================
 */
 
-// TODO
+#[derive(Debug, Clone, Default)]
+pub struct FLegacyPackageFileSummary
+{
+    pub VersioningInfo: FLegacyPackageVersioningInfo,
+    pub PackageName: String,
+    pub PackageFlags: u32,
+    pub Names: FCountOffsetPair,
+    pub SoftObjectPaths: FCountOffsetPair,
+    pub GatherableTextData: FCountOffsetPair,
+    pub Exports: FCountOffsetPair,
+    pub Imports: FCountOffsetPair,
+    pub CellExports: FCountOffsetPair,
+    pub CellImports: FCountOffsetPair,
+    pub MetaDataOffset: i32,
+    pub DependsOffset: i32,
+    pub SoftPackageReferences: FCountOffsetPair,
+    pub SearchableNamesOffset: i32,
+    pub ThumbnailTableOffset: i32,
+    pub ImportTypeHierarchies: FCountOffsetPair,
+    pub PackageGuid: FGuid,
+    pub PackageGenerations: Vec<FGenerationInfo>,
+    pub SavedByEngineVersion: FEngineVersion,
+    pub CompatibleWithEngineVersion: FEngineVersion,
+    pub CompressionFlags: u32,
+    pub NumCompressedChunks: i32,
+    pub PackageSource: u32,
+    pub AdditionalPackagesToCook: Vec<String>,
+    pub AssetRegistryDataOffset: i32,
+    pub BulkDataStartOffset: i64,
+    pub WorldTileInfoDataOffset: i32,
+    pub ChunkIds: Vec<i32>,
+    pub PreloadDependencies: FCountOffsetPair,
+    pub NamesReferencedFromExportDataCount: i32,
+    pub PayloadTocOffset: i64,
+    pub DataResourceOffset: i32,
+}
+
+impl FLegacyPackageFileSummary
+{
+
+const MAGIC: u32 = 0x9E2A83C1;
+
+pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
+{
+    let Magic = Ar.ReadU32()?;
+    if Magic != Self::MAGIC
+    {
+        bail!("Unsupported package file magic: 0x{:08x} (expected: 0x{:08x})", Magic, Self::MAGIC);
+    }
+
+    let mut VersioningInfo = FLegacyPackageVersioningInfo::Read(Ar)?;
+    if VersioningInfo.bIsUnversioned
+    {
+        VersioningInfo.PackageFileVersion = PackageFileVersion;
+    }
+
+    let PackageFileVersion = VersioningInfo.PackageFileVersion;
+
+    if PackageFileVersion.FileVersionUE5 < EUnrealEngineObjectUE5Version::InitialVersion as i32
+    {
+        bail!("UE4 packages are unsupported (FileVersionUE5: {})", PackageFileVersion.FileVersionUE5);
+    }
+
+    let PackageName = Ar.ReadFString()?;
+    let PackageFlags = Ar.ReadU32()?;
+
+    let bIsFilterEditorOnly = (PackageFlags & EPackageFlags::FilterEditorOnly as u32) != 0;
+    if !bIsFilterEditorOnly
+    {
+        bail!("Packages with editor-only data are unsupported");
+    }
+
+    let Names = FCountOffsetPair::Read(Ar)?;
+
+    let SoftObjectPaths: FCountOffsetPair;
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::AddSoftObjectPathList as i32
+    {
+        SoftObjectPaths = FCountOffsetPair::Read(Ar)?;
+    }
+    else
+    {
+        SoftObjectPaths = FCountOffsetPair::default();
+    }
+
+    let GatherableTextData = FCountOffsetPair::Read(Ar)?;
+
+    let Exports = FCountOffsetPair::Read(Ar)?;
+    let Imports = FCountOffsetPair::Read(Ar)?;
+
+    let CellExports: FCountOffsetPair;
+    let CellImports: FCountOffsetPair;
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::VerseCells as i32
+    {
+        CellExports = FCountOffsetPair::Read(Ar)?;
+        CellImports = FCountOffsetPair::Read(Ar)?;
+    }
+    else
+    {
+        CellExports = FCountOffsetPair::default();
+        CellImports = FCountOffsetPair::default();
+    }
+
+    let MetaDataOffset;
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::MetadataSerializationOffset as i32
+    {
+        MetaDataOffset = Ar.ReadI32()?;
+    }
+    else
+    {
+        MetaDataOffset = 0;
+    }
+
+    let DependsOffset = Ar.ReadI32()?;
+    let SoftPackageReferences = FCountOffsetPair::Read(Ar)?;
+    let SearchableNamesOffset = Ar.ReadI32()?;
+    let ThumbnailTableOffset = Ar.ReadI32()?;
+
+    let ImportTypeHierarchies: FCountOffsetPair;
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::ImportTypeHierarchies as i32
+    {
+        ImportTypeHierarchies = FCountOffsetPair::Read(Ar)?;
+    }
+    else
+    {
+        ImportTypeHierarchies = FCountOffsetPair::default();
+    }
+
+    let PackageGuid: FGuid;
+    if PackageFileVersion.FileVersionUE5 < EUnrealEngineObjectUE5Version::PackageSavedHash as i32
+    {
+        PackageGuid = FGuid::Read(Ar)?;
+    }
+    else
+    {
+        PackageGuid = FGuid::default();
+    }
+
+    let PackageGenerations = Ar.ReadTArray(FGenerationInfo::Read)?;
+
+    let SavedByEngineVersion = FEngineVersion::Read(Ar)?;
+    let CompatibleWithEngineVersion = FEngineVersion::Read(Ar)?;
+
+    let CompressionFlags = Ar.ReadU32()?;
+    if CompressionFlags != 0
+    {
+        bail!("Expected CompressionFlags = 0 but got {}", CompressionFlags);
+    }
+
+    let NumCompressedChunks = Ar.ReadI32()?;
+    if NumCompressedChunks != 0
+    {
+        bail!("Expected NumCompressedChunks = 0 but got {}", NumCompressedChunks);
+    }
+
+    let PackageSource = Ar.ReadU32()?;
+    let AdditionalPackagesToCook = Ar.ReadTArray(BinaryReader::ReadFString)?;
+    let AssetRegistryDataOffset = Ar.ReadI32()?;
+    let BulkDataStartOffset = Ar.ReadI64()?;
+    let WorldTileInfoDataOffset = Ar.ReadI32()?;
+    let ChunkIds = Ar.ReadTArray(BinaryReader::ReadI32)?;
+    let PreloadDependencies = FCountOffsetPair::Read(Ar)?;
+
+    let NamesReferencedFromExportDataCount: i32;
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::NamesReferencedFromExportData as i32
+    {
+        NamesReferencedFromExportDataCount = Ar.ReadI32()?;
+    }
+    else
+    {
+        NamesReferencedFromExportDataCount = Names.Count; // Assume all names are referenced
+    }
+
+    let PayloadTocOffset: i64;
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::PayloadTOC as i32
+    {
+        PayloadTocOffset = Ar.ReadI64()?;
+    }
+    else
+    {
+        PayloadTocOffset = -1;
+    }
+
+    let DataResourceOffset: i32;
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::DataResources as i32
+    {
+        DataResourceOffset = Ar.ReadI32()?;
+    }
+    else
+    {
+        DataResourceOffset = -1;
+    }
+
+    Ok(Self
+    {
+        VersioningInfo,
+        PackageName,
+        PackageFlags,
+        Names,
+        SoftObjectPaths,
+        GatherableTextData,
+        Exports,
+        Imports,
+        CellExports,
+        CellImports,
+        MetaDataOffset,
+        DependsOffset,
+        SoftPackageReferences,
+        SearchableNamesOffset,
+        ThumbnailTableOffset,
+        ImportTypeHierarchies,
+        PackageGuid,
+        PackageGenerations,
+        SavedByEngineVersion,
+        CompatibleWithEngineVersion,
+        CompressionFlags,
+        NumCompressedChunks,
+        PackageSource,
+        AdditionalPackagesToCook,
+        AssetRegistryDataOffset,
+        BulkDataStartOffset,
+        WorldTileInfoDataOffset,
+        ChunkIds,
+        PreloadDependencies,
+        NamesReferencedFromExportDataCount,
+        PayloadTocOffset,
+        DataResourceOffset,
+    })
+}
+
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+{
+    todo!()
+}
+
+} // impl FLegacyPackageFileSummary
+
 
 /*
 ================
