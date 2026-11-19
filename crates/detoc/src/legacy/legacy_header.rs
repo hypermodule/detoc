@@ -1,6 +1,9 @@
-use anyhow::{bail, Result};
-use crate::common::{EUnrealEngineObjectUE5Version, FCustomVersion, FGuid, FPackageFileVersion, FPackageIndex};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use anyhow::{bail, Result, Context};
 use crate::io::{BinaryReader, BinaryWriter};
+use crate::common::{EUnrealEngineObjectUE5Version, FCustomVersion, FGuid};
+use crate::common::{FPackageFileVersion, FPackageIndex, SplitNameWithNumber};
 
 /*
 ================
@@ -82,11 +85,9 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     }
 
     let bIsUnversioned =
-        LegacyUE3Version == 0 &&
         PackageFileVersion.FileVersionUE4 == 0 &&
         PackageFileVersion.FileVersionUE5 == 0 &&
-        LicenseeVersion == 0 &&
-        CustomVersions.is_empty();
+        LicenseeVersion == 0;
 
     Ok(Self
     {
@@ -153,7 +154,14 @@ pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
         Ar.WriteI32(self.TotalHeaderSize)?;
     }
 
-    Ar.WriteTArray(&self.CustomVersions, FCustomVersion::Write)?;
+    if self.bIsUnversioned
+    {
+        Ar.WriteTArray(&[], FCustomVersion::Write)?;
+    }
+    else
+    {
+        Ar.WriteTArray(&self.CustomVersions, FCustomVersion::Write)?;
+    }
 
     if !bHasPackageSavedHash
     {
@@ -214,7 +222,104 @@ FLegacyNameMap
 ================
 */
 
-// TODO
+#[derive(Debug, Clone, Default)]
+pub struct FLegacyNameMap
+{
+    Names: Vec<String>,
+    NameLookup: HashMap<String, usize>,
+}
+
+impl FLegacyNameMap
+{
+
+pub fn CreateFromNames(Names: Vec<String>) -> Self
+{
+    let mut NameLookup = HashMap::with_capacity(Names.len());
+
+    for (Index, Name) in Names.iter().cloned().enumerate()
+    {
+        NameLookup.insert(Name, Index);
+    }
+
+    Self { Names, NameLookup }
+}
+
+pub fn Num(&self) -> usize
+{
+    self.Names.len()
+}
+
+pub fn Resolve(&self, Name: FMinimalName) -> Result<Cow<'_, str>>
+{
+    let Text = usize::try_from(Name.Index)
+        .ok()
+        .and_then(|Index| self.Names.get(Index))
+        .with_context(|| format!("Invalid FName index: {}", Name.Index))?;
+
+    if Name.Number == 0
+    {
+        Ok(Text.into())
+    }
+    else
+    {
+        Ok(format!("{Text}_{}", Name.Number - 1).into())
+    }
+}
+
+pub fn Store(&mut self, NameWithNumber: &str) -> FMinimalName
+{
+    let (Name, Number) = SplitNameWithNumber(NameWithNumber);
+
+    // Don't extend name map if Name is already present
+    if let Some(&ExistingIndex) = self.NameLookup.get(Name)
+    {
+        return FMinimalName::New(ExistingIndex as i32, Number as i32);
+    }
+
+    let Index = self.Names.len();
+    self.Names.push(Name.to_string());
+    self.NameLookup.insert(Name.to_string(), Index);
+
+    FMinimalName::New(Index as i32, Number as i32)
+}
+
+pub fn CopyRawNames(&self) -> Vec<String>
+{
+    self.Names.clone()
+}
+
+pub fn Read(Ar: &mut BinaryReader, NameCount: usize) -> Result<Self>
+{
+    let mut Names = Vec::with_capacity(NameCount);
+    let mut NameLookup = HashMap::with_capacity(NameCount);
+
+    for Index in 0..NameCount
+    {
+        let Name = Ar.ReadFString()?;
+        let _NonCasePreservingHash = Ar.ReadU16()?;
+        let _CasePreservingHash = Ar.ReadU16()?;
+
+        Names.push(Name.clone());
+        NameLookup.insert(Name, Index);
+    }
+
+    Ok(Self { Names, NameLookup })
+}
+
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+{
+    for Name in &self.Names
+    {
+        Ar.WriteFString(Name)?;
+        Ar.WriteU16(0)?; // NonCasePreservingHash
+        Ar.WriteU16(0)?; // CasePreservingHash
+    }
+
+    Ok(())
+}
+
+} // impl FLegacyNameMap
+
 
 /*
 ================
@@ -231,6 +336,11 @@ pub struct FMinimalName
 
 impl FMinimalName
 {
+
+pub fn New(Index: i32, Number: i32) -> Self
+{
+    Self { Index, Number }
+}
 
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
@@ -513,23 +623,73 @@ FObjectDataResource
 ================
 */
 
-#[derive(Debug, Copy, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct FObjectDataResource
 {
-
+    pub Flags: u32,
+    pub CookedIndex: u8,
+    pub SerialOffset: i64,
+    pub DuplicateSerialOffset: i64,
+    pub SerialSize: i64,
+    pub RawSize: i64,
+    pub OuterIndex: FPackageIndex,
+    pub LegacyBulkDataFlags: u32,
 }
 
 impl FObjectDataResource
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader, Version: EObjectDataResourceVersion) -> Result<Self>
 {
-    todo!()
+    let Flags = Ar.ReadU32()?;
+
+    let CookedIndex: u8;
+    if Version >= EObjectDataResourceVersion::AddedCookedIndex
+    {
+        CookedIndex = Ar.ReadU8()?;
+    }
+    else
+    {
+        CookedIndex = 0;
+    }
+
+    let SerialOffset = Ar.ReadI64()?;
+    let DuplicateSerialOffset = Ar.ReadI64()?;
+    let SerialSize = Ar.ReadI64()?;
+    let RawSize = Ar.ReadI64()?;
+    let OuterIndex = FPackageIndex::Read(Ar)?;
+    let LegacyBulkDataFlags = Ar.ReadU32()?;
+
+    Ok(Self
+    {
+        Flags,
+        CookedIndex,
+        SerialOffset,
+        DuplicateSerialOffset,
+        SerialSize,
+        RawSize,
+        OuterIndex,
+        LegacyBulkDataFlags,
+    })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter, Version: EObjectDataResourceVersion) -> Result<()>
 {
-    todo!()
+    Ar.WriteU32(self.Flags)?;
+
+    if Version >= EObjectDataResourceVersion::AddedCookedIndex
+    {
+        Ar.WriteU8(self.CookedIndex)?;
+    }
+
+    Ar.WriteI64(self.SerialOffset)?;
+    Ar.WriteI64(self.DuplicateSerialOffset)?;
+    Ar.WriteI64(self.SerialSize)?;
+    Ar.WriteI64(self.RawSize)?;
+    self.OuterIndex.Write(Ar)?;
+    Ar.WriteU32(self.LegacyBulkDataFlags)?;
+
+    Ok(())
 }
 
 } // impl FObjectDataResource
