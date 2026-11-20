@@ -57,7 +57,7 @@ pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
         Ar.WriteFString(&self.MountPoint)?;
         Ar.WriteTArray(&self.DirectoryEntries, FIoDirectoryIndexEntry::Write)?;
         Ar.WriteTArray(&self.FileEntries, FIoFileIndexEntry::Write)?;
-        Ar.WriteTArray(&self.StringTable, |Str, Ar| Ar.WriteFString(Str))?;
+        Ar.WriteTArray(&self.StringTable, |Str, Writer| Writer.WriteFString(Str))?;
     }
 
     Ok(())

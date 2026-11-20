@@ -96,9 +96,9 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
 
     let PackageFileVersion = VersioningInfo.PackageFileVersion;
 
-    if PackageFileVersion.FileVersionUE5 < EUnrealEngineObjectUE5Version::InitialVersion as i32
+    if !PackageFileVersion.IsUE5()
     {
-        bail!("UE4 packages are unsupported (FileVersionUE5: {})", PackageFileVersion.FileVersionUE5);
+        bail!("UE4 packages are unsupported (package has FPackageFileVersion={})", PackageFileVersion);
     }
 
     let PackageName = Ar.ReadFString()?;
@@ -107,7 +107,7 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     let bIsFilterEditorOnly = (PackageFlags & EPackageFlags::FilterEditorOnly as u32) != 0;
     if !bIsFilterEditorOnly
     {
-        bail!("Packages with editor-only data are unsupported");
+        bail!("Packages with editor-only data are unsupported (EPackageFlags={:#010X})", PackageFlags);
     }
 
     let Names = FCountOffsetPair::Read(Ar)?;
@@ -133,6 +133,11 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     {
         CellExports = FCountOffsetPair::Read(Ar)?;
         CellImports = FCountOffsetPair::Read(Ar)?;
+
+        if CellExports.Count != 0 || CellImports.Count != 0
+        {
+            bail!("Packages with Verse cells are unsupported");
+        }
     }
     else
     {
@@ -269,7 +274,100 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
 
 pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
-    todo!()
+    let PackageFileVersion = self.VersioningInfo.PackageFileVersion;
+    if !PackageFileVersion.IsUE5()
+    {
+        bail!("UE4 packages are unsupported (package has FPackageFileVersion={})", PackageFileVersion);
+    }
+
+    let bIsFilterEditorOnly = (self.PackageFlags & EPackageFlags::FilterEditorOnly as u32) != 0;
+    if !bIsFilterEditorOnly
+    {
+        bail!("Packages with editor-only data are unsupported (EPackageFlags={:#010X})", self.PackageFlags);
+    }
+
+    if self.CellExports.Count != 0 || self.CellImports.Count != 0
+    {
+        bail!("Packages with Verse cells are unsupported");
+    }
+
+    if self.CompressionFlags != 0 || self.NumCompressedChunks != 0
+    {
+        bail!("Packages with compression are unsupported");
+    }
+
+    Ar.WriteU32(Self::MAGIC)?;
+    self.VersioningInfo.Write(Ar)?;
+    Ar.WriteFString(&self.PackageName)?;
+    Ar.WriteU32(self.PackageFlags)?;
+    self.Names.Write(Ar)?;
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::AddSoftObjectPathList as i32
+    {
+        self.SoftObjectPaths.Write(Ar)?;
+    }
+
+    self.GatherableTextData.Write(Ar)?;
+
+    self.Exports.Write(Ar)?;
+    self.Imports.Write(Ar)?;
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::VerseCells as i32
+    {
+        self.CellExports.Write(Ar)?;
+        self.CellImports.Write(Ar)?;
+    }
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::MetadataSerializationOffset as i32
+    {
+        Ar.WriteI32(self.MetaDataOffset)?;
+    }
+
+    Ar.WriteI32(self.DependsOffset)?;
+
+    self.SoftPackageReferences.Write(Ar)?;
+    Ar.WriteI32(self.SearchableNamesOffset)?;
+    Ar.WriteI32(self.ThumbnailTableOffset)?;
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::ImportTypeHierarchies as i32
+    {
+        self.ImportTypeHierarchies.Write(Ar)?;
+    }
+
+    if PackageFileVersion.FileVersionUE5 < EUnrealEngineObjectUE5Version::PackageSavedHash as i32
+    {
+        self.PackageGuid.Write(Ar)?;
+    }
+
+    Ar.WriteTArray(&self.PackageGenerations, FGenerationInfo::Write)?;
+    self.SavedByEngineVersion.Write(Ar)?;
+    self.CompatibleWithEngineVersion.Write(Ar)?;
+    Ar.WriteU32(self.CompressionFlags)?;
+    Ar.WriteI32(self.NumCompressedChunks)?;
+    Ar.WriteU32(self.PackageSource)?;
+    Ar.WriteTArray(&self.AdditionalPackagesToCook, |Str, Writer| Writer.WriteFString(Str))?;
+    Ar.WriteI32(self.AssetRegistryDataOffset)?;
+    Ar.WriteI64(self.BulkDataStartOffset)?;
+    Ar.WriteI32(self.WorldTileInfoDataOffset)?;
+    Ar.WriteTArray(&self.ChunkIds, |&ChunkId, Writer| Writer.WriteI32(ChunkId))?;
+    self.PreloadDependencies.Write(Ar)?;
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::NamesReferencedFromExportData as i32
+    {
+        Ar.WriteI32(self.NamesReferencedFromExportDataCount)?;
+    }
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::PayloadTOC as i32
+    {
+        Ar.WriteI64(self.PayloadTocOffset)?;
+    }
+
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::DataResources as i32
+    {
+        Ar.WriteI32(self.DataResourceOffset)?;
+    }
+
+    Ok(())
 }
 
 } // impl FLegacyPackageFileSummary

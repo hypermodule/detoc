@@ -76,6 +76,12 @@ pub fn Read(
     {
         CellImportMapOffset = Ar.ReadI32()?;
         _CellExportMapOffset = Ar.ReadI32()?;
+
+        if CellImportMapOffset != Summary.ExportBundleEntriesOffset ||
+            _CellExportMapOffset != Summary.ExportBundleEntriesOffset
+        {
+            bail!("Packages with Verse cells are unsupported");
+        }
     }
     else
     {

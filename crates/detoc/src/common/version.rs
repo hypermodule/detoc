@@ -1,3 +1,4 @@
+use std::fmt::{Display, Formatter};
 use anyhow::{Result, bail};
 use crate::common::FGuid;
 use crate::io::{BinaryReader, BinaryWriter};
@@ -265,6 +266,12 @@ pub fn New(FileVersionUE5: EUnrealEngineObjectUE5Version) -> Self
         FileVersionUE5: FileVersionUE5 as i32,
     }
 }
+
+pub fn IsUE5(&self) -> bool
+{
+    self.FileVersionUE4 == EUnrealEngineObjectUE4Version::CorrectLicenseeFlag as i32 &&
+        self.FileVersionUE5 >= EUnrealEngineObjectUE5Version::InitialVersion as i32
+}
     
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
@@ -283,6 +290,15 @@ pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 }
 
 } // impl FPackageFileVersion
+
+impl Display for FPackageFileVersion
+{
+
+fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    write!(f, "(UE4: {}, UE5: {})", self.FileVersionUE4, self.FileVersionUE5)
+}
+
+} // impl Display for FPackageFileVersion
 
 /*
 ================
