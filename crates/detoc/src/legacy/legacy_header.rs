@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use anyhow::{bail, Result, Context};
+use std::io::SeekFrom;
+use anyhow::{bail, Result, Context, ensure};
 use crate::io::{BinaryReader, BinaryWriter};
 use crate::common::{EUnrealEngineObjectUE5Version, FCustomVersion, FGuid};
 use crate::common::{FPackageFileVersion, FPackageIndex, SplitNameWithNumber};
@@ -11,18 +12,87 @@ FLegacyPackageHeader
 ================
 */
 
-#[derive(Debug, Copy, Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct FLegacyPackageHeader
 {
-
+    pub Summary: FLegacyPackageFileSummary,
+    pub NameMap: FLegacyNameMap,
+    pub Imports: Vec<FObjectImport>,
+    pub Exports: Vec<FObjectExport>,
+    // Deliberately left out here: CellImports and CellExports
+    pub PreloadDependencies: Vec<FPackageIndex>,
+    pub DataResources: Vec<FObjectDataResource>,
+    pub DataResourceVersion: Option<EObjectDataResourceVersion>,
 }
 
 impl FLegacyPackageHeader
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
 {
-    todo!()
+    let Summary = FLegacyPackageFileSummary::Read(Ar, PackageFileVersion)?;
+
+    if Summary.CellExports.Count != 0 || Summary.CellImports.Count != 0
+    {
+        bail!("Packages with Verse cells are unsupported");
+    }
+
+    let bUsesUnversionedPropertySerialization =
+        (Summary.PackageFlags & EPackageFlags::UsesUnversionedProperties as u32) != 0;
+
+    // Package may be versioned, so let's use the package file version from the summary
+    let PackageFileVersion = Summary.VersioningInfo.PackageFileVersion;
+
+    Ar.Seek(SeekFrom::Start(Summary.Names.Offset.try_into()?))?;
+    let NameMap = FLegacyNameMap::Read(Ar, Summary.Names.Count.try_into()?)?;
+
+    Ar.Seek(SeekFrom::Start(Summary.Imports.Offset.try_into()?))?;
+    let Imports = Ar.ReadArray(
+        Summary.Imports.Count.try_into()?,
+        |Reader| FObjectImport::Read(Reader, PackageFileVersion)
+    )?;
+
+    Ar.Seek(SeekFrom::Start(Summary.Exports.Offset.try_into()?))?;
+    let Exports = Ar.ReadArray(
+        Summary.Exports.Count.try_into()?,
+        |Reader| FObjectExport::Read(Reader, PackageFileVersion, bUsesUnversionedPropertySerialization)
+    )?;
+
+    let PreloadDependencies: Vec<FPackageIndex>;
+    if Summary.PreloadDependencies.Count > 0 && Summary.PreloadDependencies.Offset > 0
+    {
+        Ar.Seek(SeekFrom::Start(Summary.PreloadDependencies.Offset.try_into()?))?;
+        PreloadDependencies = Ar.ReadArray(Summary.PreloadDependencies.Count.try_into()?, FPackageIndex::Read)?;
+    }
+    else
+    {
+        PreloadDependencies = Vec::new();
+    }
+
+    let mut DataResourceVersion = None;
+    let mut DataResources = Vec::new();
+    if Summary.DataResourceOffset > 0
+    {
+        Ar.Seek(SeekFrom::Start(Summary.DataResourceOffset.try_into()?))?;
+        let Version = EObjectDataResourceVersion::Read(Ar)?;
+        DataResourceVersion = Some(Version);
+
+        if Version > EObjectDataResourceVersion::Invalid
+        {
+            DataResources = Ar.ReadTArray(|Reader| FObjectDataResource::Read(Reader, Version))?;
+        }
+    }
+
+    Ok(Self
+    {
+        Summary,
+        NameMap,
+        Imports,
+        Exports,
+        PreloadDependencies,
+        DataResources,
+        DataResourceVersion,
+    })
 }
 
 pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
@@ -85,7 +155,7 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     let Magic = Ar.ReadU32()?;
     if Magic != Self::MAGIC
     {
-        bail!("Unsupported package file magic: 0x{:08x} (expected: 0x{:08x})", Magic, Self::MAGIC);
+        bail!("Unsupported package file magic: 0x{:08X} (expected: 0x{:08X})", Magic, Self::MAGIC);
     }
 
     let mut VersioningInfo = FLegacyPackageVersioningInfo::Read(Ar)?;
@@ -107,7 +177,7 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     let bIsFilterEditorOnly = (PackageFlags & EPackageFlags::FilterEditorOnly as u32) != 0;
     if !bIsFilterEditorOnly
     {
-        bail!("Packages with editor-only data are unsupported (EPackageFlags={:#010X})", PackageFlags);
+        bail!("Packages with editor-only data are unsupported (EPackageFlags=0x{:08X})", PackageFlags);
     }
 
     let Names = FCountOffsetPair::Read(Ar)?;
@@ -133,11 +203,6 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     {
         CellExports = FCountOffsetPair::Read(Ar)?;
         CellImports = FCountOffsetPair::Read(Ar)?;
-
-        if CellExports.Count != 0 || CellImports.Count != 0
-        {
-            bail!("Packages with Verse cells are unsupported");
-        }
     }
     else
     {
@@ -283,12 +348,7 @@ pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
     let bIsFilterEditorOnly = (self.PackageFlags & EPackageFlags::FilterEditorOnly as u32) != 0;
     if !bIsFilterEditorOnly
     {
-        bail!("Packages with editor-only data are unsupported (EPackageFlags={:#010X})", self.PackageFlags);
-    }
-
-    if self.CellExports.Count != 0 || self.CellImports.Count != 0
-    {
-        bail!("Packages with Verse cells are unsupported");
+        bail!("Packages with editor-only data are unsupported (EPackageFlags=0x{:08X})", self.PackageFlags);
     }
 
     if self.CompressionFlags != 0 || self.NumCompressedChunks != 0
@@ -650,14 +710,16 @@ pub fn CopyRawNames(&self) -> Vec<String>
 
 pub fn Read(Ar: &mut BinaryReader, NameCount: usize) -> Result<Self>
 {
+    ensure!(NameCount <= Ar.Remaining().len());
+
     let mut Names = Vec::with_capacity(NameCount);
     let mut NameLookup = HashMap::with_capacity(NameCount);
 
     for Index in 0..NameCount
     {
         let Name = Ar.ReadFString()?;
-        let _NonCasePreservingHash = Ar.ReadU16()?;
-        let _CasePreservingHash = Ar.ReadU16()?;
+        let _NonCasePreservingHash = Ar.ReadU16()?; // TODO: Don't throw away (keep for round trip)
+        let _CasePreservingHash = Ar.ReadU16()?; // TODO: Don't throw away (keep for round trip)
 
         Names.push(Name.clone());
         NameLookup.insert(Name, Index);
