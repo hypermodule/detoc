@@ -791,7 +791,7 @@ FLegacyNameMap
 #[derive(Debug, Clone, Default)]
 pub struct FLegacyNameMap
 {
-    Names: Vec<String>,
+    Entries: Vec<FNameEntrySerialized>,
     NameLookup: HashMap<String, usize>,
 }
 
@@ -800,27 +800,31 @@ impl FLegacyNameMap
 
 pub fn CreateFromNames(Names: Vec<String>) -> Self
 {
+    let mut Entries = Vec::with_capacity(Names.len());
     let mut NameLookup = HashMap::with_capacity(Names.len());
 
-    for (Index, Name) in Names.iter().cloned().enumerate()
+    for (Index, Name) in Names.into_iter().enumerate()
     {
+        Entries.push(FNameEntrySerialized::New(&Name));
         NameLookup.insert(Name, Index);
     }
 
-    Self { Names, NameLookup }
+    Self { Entries, NameLookup }
 }
 
 pub fn Num(&self) -> usize
 {
-    self.Names.len()
+    self.Entries.len()
 }
 
 pub fn Resolve(&self, Name: FMinimalName) -> Result<Cow<'_, str>>
 {
-    let Text = usize::try_from(Name.Index)
+    let Entry = usize::try_from(Name.Index)
         .ok()
-        .and_then(|Index| self.Names.get(Index))
+        .and_then(|Index| self.Entries.get(Index))
         .with_context(|| format!("Invalid FName index: {}", Name.Index))?;
+
+    let Text = &Entry.Name;
 
     if Name.Number == 0
     {
@@ -842,8 +846,9 @@ pub fn Store(&mut self, NameWithNumber: &str) -> FMinimalName
         return FMinimalName::New(ExistingIndex as i32, Number as i32);
     }
 
-    let Index = self.Names.len();
-    self.Names.push(Name.to_string());
+    let Index = self.Entries.len();
+    let Entry = FNameEntrySerialized::New(Name);
+    self.Entries.push(Entry);
     self.NameLookup.insert(Name.to_string(), Index);
 
     FMinimalName::New(Index as i32, Number as i32)
@@ -851,43 +856,66 @@ pub fn Store(&mut self, NameWithNumber: &str) -> FMinimalName
 
 pub fn CopyRawNames(&self) -> Vec<String>
 {
-    self.Names.clone()
+    self.Entries.iter().map(|Entry| Entry.Name.clone()).collect()
 }
 
 pub fn Read(Ar: &mut BinaryReader, NameCount: usize) -> Result<Self>
 {
-    ensure!(NameCount <= Ar.Remaining().len());
+    let Entries = Ar.ReadArray(NameCount, FNameEntrySerialized::Read)?;
+    let NameLookup = Entries.iter().enumerate().map(|(Index, Entry)| (Entry.Name.clone(), Index)).collect();
 
-    let mut Names = Vec::with_capacity(NameCount);
-    let mut NameLookup = HashMap::with_capacity(NameCount);
-
-    for Index in 0..NameCount
-    {
-        let Name = Ar.ReadFString()?;
-        let _NonCasePreservingHash = Ar.ReadU16()?; // TODO: Don't throw away (keep for round trip)
-        let _CasePreservingHash = Ar.ReadU16()?; // TODO: Don't throw away (keep for round trip)
-
-        Names.push(Name.clone());
-        NameLookup.insert(Name, Index);
-    }
-
-    Ok(Self { Names, NameLookup })
+    Ok(Self { Entries, NameLookup })
 }
 
 pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
-    for Name in &self.Names
-    {
-        Ar.WriteFString(Name)?;
-        Ar.WriteU16(0)?; // NonCasePreservingHash
-        Ar.WriteU16(0)?; // CasePreservingHash
-    }
-
-    Ok(())
+    Ar.WriteArray(&self.Entries, FNameEntrySerialized::Write)
 }
 
 } // impl FLegacyNameMap
 
+/*
+================
+FNameEntrySerialized
+================
+*/
+
+#[derive(Debug, Clone, Default)]
+struct FNameEntrySerialized
+{
+    pub Name: String,
+    pub NonCasePreservingHash: u16,
+    pub CasePreservingHash: u16,
+}
+
+impl FNameEntrySerialized
+{
+
+pub fn New(Name: &str) -> Self
+{
+    // TODO: Calculate hashes?
+    Self { Name: Name.to_string(), NonCasePreservingHash: 0, CasePreservingHash: 0 }
+}
+
+pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+{
+    let Name = Ar.ReadFString()?;
+    let NonCasePreservingHash = Ar.ReadU16()?;
+    let CasePreservingHash = Ar.ReadU16()?;
+
+    Ok(Self { Name, NonCasePreservingHash, CasePreservingHash })
+}
+
+pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+{
+    Ar.WriteFString(&self.Name)?;
+    Ar.WriteU16(self.NonCasePreservingHash)?;
+    Ar.WriteU16(self.CasePreservingHash)?;
+
+    Ok(())
+}
+
+} // impl FNameEntrySerialized
 
 /*
 ================
