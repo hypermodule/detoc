@@ -12,7 +12,7 @@ FLegacyPackageHeader
 ================
 */
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FLegacyPackageHeader
 {
     pub Summary: FLegacyPackageFileSummary,
@@ -154,7 +154,7 @@ pub fn Write(&self, Ar: &mut BinaryWriter, DesiredHeaderSize: Option<usize>) -> 
     Summary.Names = FCountOffsetPair::New(self.NameMap.Num(), Ar.Position())?;
     self.NameMap.Write(Ar)?;
 
-    Summary.SoftObjectPaths = FCountOffsetPair::default();
+    Summary.SoftObjectPaths = FCountOffsetPair::New(0, Ar.Position())?;
 
     Summary.Imports = FCountOffsetPair::New(self.Imports.len(), Ar.Position())?;
     Ar.WriteArray(&self.Imports, |Import, Writer| Import.Write(Writer, PackageFileVersion))?;
@@ -254,7 +254,7 @@ FLegacyPackageFileSummary
 ================
 */
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FLegacyPackageFileSummary
 {
     pub VersioningInfo: FLegacyPackageVersioningInfo,
@@ -585,7 +585,7 @@ FLegacyPackageVersioningInfo
 ================
 */
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FLegacyPackageVersioningInfo
 {
     pub LegacyFileVersion: i32,
@@ -745,7 +745,7 @@ FEngineVersion
 ================
 */
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FEngineVersion
 {
     pub EngineMajor: u16,
@@ -788,7 +788,7 @@ FLegacyNameMap
 ================
 */
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FLegacyNameMap
 {
     Entries: Vec<FNameEntrySerialized>,
@@ -880,7 +880,7 @@ FNameEntrySerialized
 ================
 */
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct FNameEntrySerialized
 {
     pub Name: String,
@@ -923,7 +923,7 @@ FMinimalName
 ================
 */
 
-#[derive(Debug, Copy, Clone, Default)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
 pub struct FMinimalName
 {
     pub Index: i32,
@@ -962,7 +962,7 @@ FObjectImport
 ================
 */
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FObjectImport
 {
     pub ClassPackage: FMinimalName,
@@ -1018,7 +1018,7 @@ FObjectExport
 ================
 */
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FObjectExport
 {
     pub ClassIndex: FPackageIndex,
@@ -1219,7 +1219,7 @@ FObjectDataResource
 ================
 */
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FObjectDataResource
 {
     pub Flags: u32,
@@ -1333,7 +1333,7 @@ FCountOffsetPair
 ================
 */
 
-#[derive(Debug, Copy, Clone, Default)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
 pub struct FCountOffsetPair
 {
     pub Count: i32,
@@ -1375,7 +1375,7 @@ FGenerationInfo
 ================
 */
 
-#[derive(Debug, Copy, Clone, Default)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
 pub struct FGenerationInfo
 {
     pub ExportCount: i32,
@@ -1416,4 +1416,63 @@ pub enum EPackageFlags
     Cooked                    = 0x00000200,
     FilterEditorOnly          = 0x80000000,
     UsesUnversionedProperties = 0x00002000,
+}
+
+/*
+================
+Tests
+================
+*/
+
+#[cfg(test)]
+mod Tests
+{
+use std::fs;
+use anyhow::Context;
+use rstest::rstest;
+use pretty_assertions::assert_eq;
+use crate::common::EngineVersion;
+use super::*;
+
+#[rstest]
+#[case(EngineVersion::UE5_2, "tests/UE5_2/M_Flat.uasset")]
+#[case(EngineVersion::UE5_2, "tests/UE5_2/BP_ThirdPersonCharacter.uasset")]
+#[case(EngineVersion::UE5_2, "tests/UE5_2/SM_Test.uasset")]
+#[case(EngineVersion::UE5_3, "tests/UE5_3/T_Blocks_BC1_BC.uasset")]
+#[case(EngineVersion::UE5_3, "tests/UE5_3/BP_ThirdPersonCharacter.uasset")]
+#[case(EngineVersion::UE5_4, "tests/UE5_4/BP_ThirdPersonCharacter.uasset")]
+#[case(EngineVersion::UE5_5, "tests/UE5_5/BP_ThirdPersonCharacter.uasset")]
+#[case(EngineVersion::UE5_6, "tests/UE5_6/BP_ThirdPersonCharacter.uasset")]
+#[case(EngineVersion::UE5_7, "tests/UE5_7/BP_ThirdPersonCharacter.uasset")]
+fn TestLegacyPackageHeaderRoundTrip(#[case] EngineVersion: EngineVersion, #[case] Path: &str) -> Result<()>
+{
+    let PackageFileVersion = EngineVersion.PackageFileVersion();
+
+    let OriginalBytes =  fs::read(Path).with_context(|| format!("Failed to open {:?}", Path))?;
+    let mut Reader = BinaryReader::New(&OriginalBytes);
+    let Header = FLegacyPackageHeader::Read(&mut Reader, PackageFileVersion)?;
+
+    let mut Writer = BinaryWriter::New();
+    Header.Write(&mut Writer, None)?;
+    let NewBytes = Writer.IntoBytes();
+
+    let RoundTripped = FLegacyPackageHeader::Read(&mut BinaryReader::New(&NewBytes), PackageFileVersion)?;
+    assert_eq!(Header.NameMap, RoundTripped.NameMap);
+    assert_eq!(Header.Imports, RoundTripped.Imports);
+    assert_eq!(Header.Exports, RoundTripped.Exports);
+    assert_eq!(Header.DependsMap, RoundTripped.DependsMap);
+    assert_eq!(Header.PreloadDependencies, RoundTripped.PreloadDependencies);
+    assert_eq!(Header.DataResources, RoundTripped.DataResources);
+    assert_eq!(Header.Summary, RoundTripped.Summary);
+
+    for (Index, (&Byte1, &Byte2)) in OriginalBytes.iter().zip(&NewBytes).enumerate()
+    {
+        assert_eq!(Byte1, Byte2, "Byte mismatch at index {}", Index);
+    }
+
+    assert_eq!(OriginalBytes.len(), NewBytes.len());
+
+    Ok(())
+}
+
 }

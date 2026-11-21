@@ -19,3 +19,4 @@ blake3.workspace = true
 
 [dev-dependencies]
 rstest = "0.28.0"
+pretty_assertions = "1.4.1"
