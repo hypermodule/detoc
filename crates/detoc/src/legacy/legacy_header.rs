@@ -20,6 +20,7 @@ pub struct FLegacyPackageHeader
     pub Imports: Vec<FObjectImport>,
     pub Exports: Vec<FObjectExport>,
     // Deliberately left out here: CellImports and CellExports
+    pub DependsMap: Vec<Vec<FPackageIndex>>,
     pub PreloadDependencies: Vec<FPackageIndex>,
     pub DataResources: Vec<FObjectDataResource>,
     pub DataResourceVersion: Option<EObjectDataResourceVersion>,
@@ -30,7 +31,10 @@ impl FLegacyPackageHeader
 
 pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
 {
-    let Summary = FLegacyPackageFileSummary::Read(Ar, PackageFileVersion)?;
+    let mut Summary = FLegacyPackageFileSummary::Read(Ar, PackageFileVersion)?;
+
+    // Package may be versioned, so let's use the package file version from the summary
+    let PackageFileVersion = Summary.VersioningInfo.PackageFileVersion;
 
     if Summary.CellExports.Count != 0 || Summary.CellImports.Count != 0
     {
@@ -40,11 +44,10 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     let bUsesUnversionedPropertySerialization =
         (Summary.PackageFlags & EPackageFlags::UsesUnversionedProperties as u32) != 0;
 
-    // Package may be versioned, so let's use the package file version from the summary
-    let PackageFileVersion = Summary.VersioningInfo.PackageFileVersion;
-
     Ar.Seek(SeekFrom::Start(Summary.Names.Offset.try_into()?))?;
     let NameMap = FLegacyNameMap::Read(Ar, Summary.Names.Count.try_into()?)?;
+
+    // TODO: SoftObjectPaths
 
     Ar.Seek(SeekFrom::Start(Summary.Imports.Offset.try_into()?))?;
     let Imports = Ar.ReadArray(
@@ -53,10 +56,22 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     )?;
 
     Ar.Seek(SeekFrom::Start(Summary.Exports.Offset.try_into()?))?;
-    let Exports = Ar.ReadArray(
+    let mut Exports = Ar.ReadArray(
         Summary.Exports.Count.try_into()?,
         |Reader| FObjectExport::Read(Reader, PackageFileVersion, bUsesUnversionedPropertySerialization)
     )?;
+
+    let mut DependsMap = Vec::new();
+    if Summary.DependsOffset > 0 && Summary.Exports.Count > 0
+    {
+        Ar.Seek(SeekFrom::Start(Summary.DependsOffset.try_into()?))?;
+
+        for _ in 0..Summary.Exports.Count
+        {
+            let Depends = Ar.ReadTArray(FPackageIndex::Read)?;
+            DependsMap.push(Depends);
+        }
+    }
 
     let PreloadDependencies: Vec<FPackageIndex>;
     if Summary.PreloadDependencies.Count > 0 && Summary.PreloadDependencies.Offset > 0
@@ -83,21 +98,154 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
         }
     }
 
+    /*
+     * Normalize payload offsets to be uexp-relative
+     */
+
+    let TotalHeaderSize = i64::from(Summary.VersioningInfo.TotalHeaderSize);
+    ensure!(TotalHeaderSize >= 0, "Invalid TotalHeaderSize: {}", TotalHeaderSize);
+
+    if Summary.BulkDataStartOffset >= 0
+    {
+        ensure!(Summary.BulkDataStartOffset >= TotalHeaderSize, "Invalid BulkDataStartOffset encountered");
+        Summary.BulkDataStartOffset -= TotalHeaderSize;
+    }
+
+    if Summary.PayloadTocOffset >= 0
+    {
+        ensure!(Summary.PayloadTocOffset >= TotalHeaderSize, "Invalid PayloadTocOffset encountered");
+        Summary.PayloadTocOffset -= TotalHeaderSize;
+    }
+
+    for Export in &mut Exports
+    {
+        ensure!(Export.SerialOffset >= TotalHeaderSize, "Invalid export SerialOffset encountered");
+        Export.SerialOffset -= TotalHeaderSize;
+    }
+
     Ok(Self
     {
         Summary,
         NameMap,
         Imports,
         Exports,
+        DependsMap,
         PreloadDependencies,
         DataResources,
         DataResourceVersion,
     })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut BinaryWriter, DesiredHeaderSize: Option<usize>) -> Result<()>
 {
-    todo!()
+    let mut Summary = self.Summary.clone();
+
+    let PackageFileVersion = Summary.VersioningInfo.PackageFileVersion;
+
+    if Summary.CellExports.Count != 0 || Summary.CellImports.Count != 0
+    {
+        bail!("Packages with Verse cells are unsupported");
+    }
+
+    let bUsesUnversionedPropertySerialization =
+        (Summary.PackageFlags & EPackageFlags::UsesUnversionedProperties as u32) != 0;
+
+    // Reserve space for summary (we will seek back to it once we have the necessary data)
+    Summary.Write(Ar)?;
+
+    Summary.Names = FCountOffsetPair::New(self.NameMap.Num(), Ar.Position())?;
+    self.NameMap.Write(Ar)?;
+
+    Summary.SoftObjectPaths = FCountOffsetPair::New(0, Ar.Position())?; // TODO: SoftObjectPaths
+
+    Summary.Imports = FCountOffsetPair::New(self.Imports.len(), Ar.Position())?;
+    Ar.WriteArray(&self.Imports, |Import, Writer| Import.Write(Writer, PackageFileVersion))?;
+
+    Summary.Exports = FCountOffsetPair::New(self.Exports.len(), Ar.Position())?;
+    Ar.WriteArray(
+        &self.Exports,
+        |Export, Writer| Export.Write(Writer, PackageFileVersion, bUsesUnversionedPropertySerialization)
+    )?;
+
+    if self.DependsMap.is_empty()
+    {
+        Summary.DependsOffset = 0;
+    }
+    else
+    {
+        ensure!(self.DependsMap.len() == self.Exports.len(), "DependsMap length must match Exports length");
+        Summary.DependsOffset = Ar.Position().try_into()?;
+        for Depends in &self.DependsMap
+        {
+            Ar.WriteTArray(&Depends, FPackageIndex::Write)?;
+        }
+    }
+
+    Summary.AssetRegistryDataOffset = i32::try_from(Ar.Position())?;
+    Ar.WriteI32(0)?; // AssetRegistryDataCount
+
+    Summary.WorldTileInfoDataOffset = 0;
+
+    Summary.PreloadDependencies = FCountOffsetPair::New(self.PreloadDependencies.len(), Ar.Position())?;
+    Ar.WriteArray(&self.PreloadDependencies, FPackageIndex::Write)?;
+
+    Summary.DataResourceOffset = -1;
+    if let Some(Version) = self.DataResourceVersion
+    {
+        Summary.DataResourceOffset = Ar.Position().try_into()?;
+        Version.Write(Ar)?;
+
+        if Version > EObjectDataResourceVersion::Invalid
+        {
+            Ar.WriteTArray(&self.DataResources, |Resource, Writer| Resource.Write(Writer, Version))?;
+        }
+    }
+
+    // Add null padding if we haven't reached DesiredHeaderSize
+    if let Some(DesiredHeaderSize) = DesiredHeaderSize
+    {
+        let CurrentHeaderSize = usize::try_from(Ar.Position())?;
+
+        if DesiredHeaderSize > CurrentHeaderSize
+        {
+            Ar.WriteZeros(DesiredHeaderSize - CurrentHeaderSize)?;
+        }
+    }
+
+    let TotalHeaderSize = Ar.Position();
+
+    /*
+     * Adjust payload offsets to be uasset-relative
+     */
+
+    Summary.VersioningInfo.TotalHeaderSize = TotalHeaderSize.try_into()?;
+
+    if Summary.BulkDataStartOffset >= 0
+    {
+        Summary.BulkDataStartOffset += i64::try_from(TotalHeaderSize)?;
+    }
+
+    if Summary.PayloadTocOffset >= 0
+    {
+        Summary.PayloadTocOffset += i64::try_from(TotalHeaderSize)?;
+    }
+
+    Ar.Seek(SeekFrom::Start(Summary.Exports.Offset.try_into()?))?;
+    for Export in &self.Exports
+    {
+        let mut AdjustedExport = Export.clone();
+        AdjustedExport.SerialOffset += i64::try_from(TotalHeaderSize)?;
+        AdjustedExport.Write(Ar, PackageFileVersion, bUsesUnversionedPropertySerialization)?;
+    }
+
+    // Go back and write the now populated summary
+    Ar.Seek(SeekFrom::Start(0))?;
+    Summary.Write(Ar)?;
+
+    // And finally jump back to the end of the header again
+    Ar.Seek(SeekFrom::Start(TotalHeaderSize))?;
+
+    Ok(())
 }
 
 } // impl FLegacyPackageHeader
@@ -1123,9 +1271,10 @@ EObjectDataResourceVersion
 */
 
 #[repr(u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum EObjectDataResourceVersion
 {
+    #[default]
     Invalid          = 0,
     Initial          = 1,
     AddedCookedIndex = 2,
@@ -1167,6 +1316,14 @@ pub struct FCountOffsetPair
 
 impl FCountOffsetPair
 {
+
+pub fn New(Count: usize, Offset: u64) -> Result<Self>
+{
+    let Count = i32::try_from(Count)?;
+    let Offset = i32::try_from(Offset)?;
+
+    Ok(Self { Count, Offset })
+}
 
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
