@@ -47,8 +47,6 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     Ar.Seek(SeekFrom::Start(Summary.Names.Offset.try_into()?))?;
     let NameMap = FLegacyNameMap::Read(Ar, Summary.Names.Count.try_into()?)?;
 
-    // TODO: SoftObjectPaths
-
     Ar.Seek(SeekFrom::Start(Summary.Imports.Offset.try_into()?))?;
     let Imports = Ar.ReadArray(
         Summary.Imports.Count.try_into()?,
@@ -156,7 +154,7 @@ pub fn Write(&self, Ar: &mut BinaryWriter, DesiredHeaderSize: Option<usize>) -> 
     Summary.Names = FCountOffsetPair::New(self.NameMap.Num(), Ar.Position())?;
     self.NameMap.Write(Ar)?;
 
-    Summary.SoftObjectPaths = FCountOffsetPair::New(0, Ar.Position())?; // TODO: SoftObjectPaths
+    Summary.SoftObjectPaths = FCountOffsetPair::default();
 
     Summary.Imports = FCountOffsetPair::New(self.Imports.len(), Ar.Position())?;
     Ar.WriteArray(&self.Imports, |Import, Writer| Import.Write(Writer, PackageFileVersion))?;
