@@ -210,7 +210,7 @@ pub fn Write(&self, Ar: &mut BinaryWriter, DesiredHeaderSize: Option<usize>) -> 
         }
     }
 
-    let TotalHeaderSize = Ar.Position();
+    let TotalHeaderSize = i64::try_from(Ar.Position())?;
 
     /*
      * Adjust payload offsets to be uasset-relative
@@ -220,19 +220,19 @@ pub fn Write(&self, Ar: &mut BinaryWriter, DesiredHeaderSize: Option<usize>) -> 
 
     if Summary.BulkDataStartOffset >= 0
     {
-        Summary.BulkDataStartOffset += i64::try_from(TotalHeaderSize)?;
+        Summary.BulkDataStartOffset += TotalHeaderSize;
     }
 
     if Summary.PayloadTocOffset >= 0
     {
-        Summary.PayloadTocOffset += i64::try_from(TotalHeaderSize)?;
+        Summary.PayloadTocOffset += TotalHeaderSize;
     }
 
     Ar.Seek(SeekFrom::Start(Summary.Exports.Offset.try_into()?))?;
     for Export in &self.Exports
     {
         let mut AdjustedExport = Export.clone();
-        AdjustedExport.SerialOffset += i64::try_from(TotalHeaderSize)?;
+        AdjustedExport.SerialOffset += TotalHeaderSize;
         AdjustedExport.Write(Ar, PackageFileVersion, bUsesUnversionedPropertySerialization)?;
     }
 
@@ -241,7 +241,7 @@ pub fn Write(&self, Ar: &mut BinaryWriter, DesiredHeaderSize: Option<usize>) -> 
     Summary.Write(Ar)?;
 
     // And finally jump back to the end of the header again
-    Ar.Seek(SeekFrom::Start(TotalHeaderSize))?;
+    Ar.Seek(SeekFrom::Start(TotalHeaderSize as u64))?;
 
     Ok(())
 }
