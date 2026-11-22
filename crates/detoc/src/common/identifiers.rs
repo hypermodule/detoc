@@ -369,9 +369,10 @@ FPackageIndex
 ================
 */
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
 pub enum FPackageIndex
 {
+    #[default]
     Null,
     Import(u32),
     Export(u32),
@@ -395,6 +396,11 @@ pub fn NewImport(ImportIndex: u32) -> Self
 pub fn NewExport(ExportIndex: u32) -> Self
 {
     FPackageIndex::Export(ExportIndex)
+}
+
+pub fn IsNull(&self) -> bool
+{
+    matches!(self, FPackageIndex::Null)
 }
 
 pub fn FromRaw(Value: i32) -> Self

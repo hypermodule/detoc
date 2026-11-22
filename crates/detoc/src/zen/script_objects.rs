@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use anyhow::{bail, Result, Context, ensure};
 use crate::io::{BinaryReader, BinaryWriter};
@@ -6,43 +7,59 @@ use crate::common::hashing::CityHashUtf16WithAsciiMapper;
 
 /*
 ================
-ZenScriptObjects
+FScriptObjectStore
 ================
 */
 
 #[derive(Debug, Clone)]
-pub struct ZenScriptObjects
+pub struct FScriptObjectStore
 {
-    pub GlobalNameMap: FNameMap,
-    pub ScriptObjects: Vec<FScriptObjectEntry>,
-    pub ScriptObjectLookup: HashMap<FPackageObjectIndex, FScriptObjectEntry>,
+    GlobalNameMap: FNameMap,
+    Entries: Vec<FScriptObjectEntry>,
+    Lookup: HashMap<FPackageObjectIndex, usize>,
 }
 
-impl ZenScriptObjects
+impl FScriptObjectStore
 {
+
+pub fn Entries(&self) -> &[FScriptObjectEntry]
+{
+    &self.Entries
+}
+
+pub fn Find(&self, Index: FPackageObjectIndex) -> Option<&FScriptObjectEntry>
+{
+    self.Lookup.get(&Index).map(|&Index| &self.Entries[Index])
+}
+
+pub fn ResolveName(&self, Name: FMappedName) -> Cow<'_, str>
+{
+    self.GlobalNameMap.Resolve(Name)
+}
 
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let GlobalNameMap = FNameMap::Read(Ar, EMappedNameType::Global)?;
-    let ScriptObjects = Ar.ReadTArray(FScriptObjectEntry::Read)?;
+    let Entries = Ar.ReadTArray(FScriptObjectEntry::Read)?;
 
-    let ScriptObjectLookup = ScriptObjects
+    let Lookup = Entries
         .iter()
-        .map(|ScriptObject| (ScriptObject.GlobalIndex, ScriptObject.clone()))
+        .enumerate()
+        .map(|(Index, ScriptObject)| (ScriptObject.GlobalIndex, Index))
         .collect();
 
-    Ok(Self { GlobalNameMap, ScriptObjects, ScriptObjectLookup })
+    Ok(Self { GlobalNameMap, Entries, Lookup })
 }
 
 pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
     self.GlobalNameMap.Write(Ar)?;
-    Ar.WriteTArray(&self.ScriptObjects, FScriptObjectEntry::Write)?;
+    Ar.WriteTArray(&self.Entries, FScriptObjectEntry::Write)?;
 
     Ok(())
 }
 
-} // impl ZenScriptObjects
+} // impl FScriptObjectStore
 
 /*
 ================
@@ -315,8 +332,8 @@ fn TestCanReadScriptObjectsUE5_3() -> Result<()>
 {
     let Bytes = fs::read("tests/UE5_3/ScriptObjects.bin")?;
     let mut Reader = BinaryReader::New(&Bytes);
-    let ScriptObjects = ZenScriptObjects::Read(&mut Reader)?;
-    assert_eq!(ScriptObjects.ScriptObjects.len(), 30_977);
+    let ScriptObjects = FScriptObjectStore::Read(&mut Reader)?;
+    assert_eq!(ScriptObjects.Entries.len(), 30_977);
 
     Ok(())
 }
@@ -332,7 +349,7 @@ fn TestScriptObjectsRoundTrip(#[case] ScriptObjectsPath: &str) -> Result<()>
 {
     let OriginalBytes = fs::read(ScriptObjectsPath)?;
     let mut Reader = BinaryReader::New(&OriginalBytes);
-    let ScriptObjects = ZenScriptObjects::Read(&mut Reader)?;
+    let ScriptObjects = FScriptObjectStore::Read(&mut Reader)?;
 
     let mut BinaryWriter = BinaryWriter::New();
     ScriptObjects.Write(&mut BinaryWriter)?;

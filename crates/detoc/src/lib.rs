@@ -6,3 +6,4 @@ pub mod toc;
 pub mod container;
 pub mod zen;
 pub mod legacy;
+pub mod conversion;

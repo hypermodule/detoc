@@ -294,7 +294,7 @@ pub struct FLegacyPackageFileSummary
 impl FLegacyPackageFileSummary
 {
 
-const MAGIC: u32 = 0x9E2A83C1;
+pub const MAGIC: u32 = 0x9E2A83C1;
 
 pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
 {
@@ -962,7 +962,7 @@ FObjectImport
 ================
 */
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FObjectImport
 {
     pub ClassPackage: FMinimalName,
@@ -1018,7 +1018,7 @@ FObjectExport
 ================
 */
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FObjectExport
 {
     pub ClassIndex: FPackageIndex,

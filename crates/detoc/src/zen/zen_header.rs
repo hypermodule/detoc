@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::io::SeekFrom;
 use std::ops::Range;
 use anyhow::{bail, Result, ensure};
@@ -41,11 +42,16 @@ pub struct FZenPackageHeader
 impl FZenPackageHeader
 {
 
+pub fn PackageName(&self) -> Cow<'_, str>
+{
+    self.NameMap.Resolve(self.Summary.Name)
+}
+
 pub fn Read(
     Ar: &mut BinaryReader,
     ContainerHeaderVersion: EIoContainerHeaderVersion,
     PackageFileVersion: FPackageFileVersion,
-    StoreEntry: Option<FFilePackageStoreEntry>
+    StoreEntry: Option<&FFilePackageStoreEntry>
 ) -> Result<Self>
 {
     let PackageStartOffset = Ar.Position();
@@ -217,7 +223,7 @@ pub fn Read(
 
     let (ImportedPackages, ShaderMapHashes) = if let Some(StoreEntry) = StoreEntry
     {
-        (StoreEntry.ImportedPackages, StoreEntry.ShaderMapHashes)
+        (StoreEntry.ImportedPackages.clone(), StoreEntry.ShaderMapHashes.clone())
     }
     else if Summary.ImportedPackageNamesOffset > 0
     {
@@ -631,6 +637,11 @@ impl FExportMapEntry
 
 pub const SIZE: usize = 8 + 8 + FMappedName::SIZE + FPackageObjectIndex::SIZE * 4 + 8 + 4 + 1 + 3;
 
+pub fn IsPublicExport(&self) -> bool
+{
+    self.PublicExportHash != 0
+}
+
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let CookedSerialOffset = Ar.ReadU64()?;
@@ -1014,6 +1025,23 @@ pub fn Write(Ar: &mut BinaryWriter, PackageNames: &[String]) -> Result<()>
 }
 
 } // impl FZenPackageImportedPackageNames
+
+/*
+================
+EObjectFlags
+================
+*/
+
+#[repr(u32)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum EObjectFlags
+{
+    Public             = 0x00000001,
+    Standalone         = 0x00000002,
+    Transactional      = 0x00000008,
+    ClassDefaultObject = 0x00000010,
+    ArchetypeObject    = 0x00000020,
+}
 
 /*
 ================

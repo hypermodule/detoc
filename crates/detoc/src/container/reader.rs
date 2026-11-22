@@ -2,12 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
-use anyhow::{bail, Context, Result};
-use crate::io::{AesKey, FileReader};
+use anyhow::{Context, Result};
+use crate::io::{AesKey, BinaryReader, FileReader};
 use crate::toc::{FIoStoreTocResource, TocEntryIndex};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
-use crate::common::{EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
+use crate::common::{EIoChunkType, EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
 use crate::common::{FIoChunkHash, FIoChunkId, FPackageId};
+use crate::zen::FScriptObjectStore;
 
 /*
 ================
@@ -15,6 +16,7 @@ FIoStoreEnvironment
 ================
 */
 
+#[derive(Debug)]
 pub struct FIoStoreEnvironment
 {
     pub Containers: Vec<FIoStoreContainer>,
@@ -58,18 +60,30 @@ fn OpenDirectory(Dir: &Path, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
 
     Ok(Self { Containers })
 }
+    
+pub fn FindChunk(&self, ChunkId: FIoChunkId) -> Option<FChunkInfo<'_>>
+{
+    self.Containers.iter().find_map(|Container| Container.FindChunk(ChunkId))
+}
+    
+pub fn TryReadChunk(&self, ChunkId: FIoChunkId) -> Result<Option<Vec<u8>>>
+{
+    self.FindChunk(ChunkId).map(|ChunkInfo| ChunkInfo.ReadBytes()).transpose()
+}
 
 pub fn ReadChunk(&self, ChunkId: FIoChunkId) -> Result<Vec<u8>>
 {
-    for Container in &self.Containers
-    {
-        if let Some(&EntryIndex) = Container.Toc.ChunkIdMap.get(&ChunkId)
-        {
-            return Container.ReadChunkByIndex(EntryIndex);
-        }
-    }
+    self.FindChunk(ChunkId)
+        .with_context(|| format!("Chunk {:?} not found in any container", ChunkId))?
+        .ReadBytes()
+}
 
-    bail!("Chunk {:?} not found in any container", ChunkId)
+pub fn ReadScriptObjects(&self) -> Result<FScriptObjectStore>
+{
+    let ChunkId = FIoChunkId::New(0, 0, EIoChunkType::ScriptObjects);
+    let Bytes = self.ReadChunk(ChunkId).context("Failed to read ScriptObjects chunk")?;
+    let mut Reader = BinaryReader::New(&Bytes);
+    FScriptObjectStore::Read(&mut Reader).context("Failed to parse ScriptObjects")
 }
 
 /// All chunks across all mounted containers (including overridden duplicates)
@@ -108,9 +122,14 @@ pub fn LookupPackageRedirect(&self, SourcePackageId: FPackageId) -> Option<FPack
     self.Containers.iter().find_map(|Container| Container.LookupPackageRedirect(SourcePackageId))
 }
 
+pub fn ResolvePackageRedirect(&self, PackageId: FPackageId) -> FPackageId
+{
+    self.LookupPackageRedirect(PackageId).unwrap_or(PackageId)
+}
+
 pub fn HasChunk(&self, ChunkId: FIoChunkId) -> bool
 {
-    self.Containers.iter().any(|Container| Container.HasChunk(ChunkId))
+    self.FindChunk(ChunkId).is_some()
 }
 
 pub fn ChunkPath(&self, ChunkId: FIoChunkId) -> Option<String>
@@ -126,6 +145,7 @@ FIoStoreContainer
 ================
 */
 
+#[derive(Debug)]
 pub struct FIoStoreContainer
 {
     pub Name: String,
@@ -173,13 +193,17 @@ pub fn ReadChunkByIndex(&self, EntryIndex: TocEntryIndex) -> Result<Vec<u8>>
         .with_context(|| format!("Failed to read chunk {} from container {:?}", EntryIndex, self.Name))
 }
 
+pub fn FindChunk(&self, ChunkId: FIoChunkId) -> Option<FChunkInfo<'_>>
+{
+    let &EntryIndex = self.Toc.ChunkIdMap.get(&ChunkId)?;
+    Some(FChunkInfo { Container: self, EntryIndex })
+}
+
 pub fn ReadChunk(&self, ChunkId: FIoChunkId) -> Result<Vec<u8>>
 {
-    let EntryIndex = self.Toc.ChunkIdMap
-        .get(&ChunkId)
-        .with_context(|| format!("Container {:?} does not contain chunk {:?}", self.Name, ChunkId))?;
-
-    self.ReadChunkByIndex(*EntryIndex)
+    self.FindChunk(ChunkId)
+        .with_context(|| format!("Container {:?} does not contain chunk {:?}", self.Name, ChunkId))?
+        .ReadBytes()
 }
 
 pub fn Chunks(&self) -> impl Iterator<Item = FChunkInfo<'_>>
@@ -213,11 +237,6 @@ pub fn ContainerFileVersion(&self) -> EIoStoreTocVersion
 pub fn ContainerHeaderVersion(&self) -> Option<EIoContainerHeaderVersion>
 {
     self.ContainerHeader.as_ref().map(|Header| Header.Version)
-}
-
-pub fn HasChunk(&self, ChunkId: FIoChunkId) -> bool
-{
-    self.Toc.ChunkIdMap.contains_key(&ChunkId)
 }
 
 pub fn ChunkPath(&self, ChunkId: FIoChunkId) -> Option<String>
