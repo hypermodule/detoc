@@ -3,41 +3,97 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{bail, Context, Result, ensure};
 use crate::common::{FPackageId, FPackageIndex};
 use crate::conversion::FZenPackageContext;
-use crate::legacy::{FLegacyNameMap, FMinimalName, FObjectImport};
-use crate::zen::{FExportMapEntry, FPackageImportReference, FPackageObjectIndex, FZenPackageHeader};
+use crate::legacy::{FLegacyNameMap, FMinimalName, FObjectExport, FObjectImport};
+use crate::zen::{EExportFilterFlags, EObjectFlags, FExportMapEntry, FPackageImportReference, FPackageObjectIndex, FZenPackageHeader};
 
 /*
 ================
-FResolvedImportTable
+BuildExports
 ================
 */
 
-struct FResolvedImportTable
+fn BuildExports(
+    ZenHeader: &FZenPackageHeader,
+    ImportTable: &FResolvedImportTable,
+    NameMap: &mut FLegacyNameMap,
+    bNeedsToRebuildExportsData: bool,
+) -> Result<Vec<FObjectExport>>
 {
-    Imports: Vec<FObjectImport>,
-    Lookup: HashMap<FPackageObjectIndex, FPackageIndex>,
+    let mut Exports = Vec::with_capacity(ZenHeader.ExportMap.len());
+
+    for ZenExport in &ZenHeader.ExportMap
+    {
+        let OuterIndex = ImportTable.Resolve(ZenExport.OuterIndex)?;
+        let ClassIndex = ImportTable.Resolve(ZenExport.ClassIndex)?;
+        let SuperIndex = ImportTable.Resolve(ZenExport.SuperIndex)?;
+        let TemplateIndex = ImportTable.Resolve(ZenExport.TemplateIndex)?;
+
+        let ObjectName = NameMap.Store(&ZenHeader.NameMap.Resolve(ZenExport.ObjectName));
+        let ObjectFlags = ZenExport.ObjectFlags;
+
+        let SerialSize: i64 = ZenExport.CookedSerialSize.try_into()?;
+
+        let SerialOffset: i64 = if !bNeedsToRebuildExportsData
+        {
+            ZenExport.CookedSerialOffset.try_into()?
+        }
+        else
+        {
+            -1
+        };
+
+        let bNotForClient = ZenExport.FilterFlags == EExportFilterFlags::NotForClient;
+        let bNotForServer = ZenExport.FilterFlags == EExportFilterFlags::NotForServer;
+
+        let AssetFlags =
+            (EObjectFlags::Public as u32) | (EObjectFlags::Standalone as u32) | (EObjectFlags::Transactional as u32);
+        let bIsAsset = ZenExport.OuterIndex.IsNull() && (ZenExport.ObjectFlags & AssetFlags) == AssetFlags;
+
+        let bGeneratePublicHash =
+            ZenExport.IsPublicExport() && (ZenExport.ObjectFlags & (EObjectFlags::Public as u32)) == 0;
+
+        let FirstExportDependencyIndex = -1;
+        let ScriptSerializationStartOffset = 0;
+        let ScriptSerializationEndOffset = SerialSize;
+        let bIsInheritedInstance = false;
+        let bNotAlwaysLoadedForEditorGame = false;
+
+        Exports.push(FObjectExport
+        {
+            ClassIndex,
+            SuperIndex,
+            TemplateIndex,
+            OuterIndex,
+            ObjectName,
+            ObjectFlags,
+            SerialSize,
+            SerialOffset,
+            bNotForClient,
+            bNotForServer,
+            bIsInheritedInstance,
+            bNotAlwaysLoadedForEditorGame,
+            bIsAsset,
+            bGeneratePublicHash,
+            FirstExportDependencyIndex,
+            ScriptSerializationStartOffset,
+            ScriptSerializationEndOffset,
+            ..FObjectExport::default()
+        })
+    }
+
+    if bNeedsToRebuildExportsData
+    {
+        let mut CurrentOffset = 0;
+
+        for Export in &mut Exports
+        {
+            Export.SerialOffset = CurrentOffset;
+            CurrentOffset += Export.SerialSize;
+        }
+    }
+
+    Ok(Exports)
 }
-
-impl FResolvedImportTable
-{
-
-fn Resolve(&self, Object: FPackageObjectIndex) -> Result<FPackageIndex>
-{
-    if Object.IsNull()
-    {
-        Ok(FPackageIndex::Null)
-    }
-    else if let Some(Index) = Object.ToExport()
-    {
-        Ok(FPackageIndex::Export(Index))
-    }
-    else
-    {
-        self.Lookup.get(&Object).copied().with_context(|| format!("Unresolved FPackageObjectIndex {:?}", Object))
-    }
-}
-
-} // impl FResolvedImportTable
 
 /*
 ================
@@ -98,6 +154,39 @@ fn BuildImportTable(
 
     Ok(Builder.Finish(&PinnedSlots))
 }
+
+/*
+================
+FResolvedImportTable
+================
+*/
+
+struct FResolvedImportTable
+{
+    Imports: Vec<FObjectImport>,
+    Lookup: HashMap<FPackageObjectIndex, FPackageIndex>,
+}
+
+impl FResolvedImportTable
+{
+
+    fn Resolve(&self, Object: FPackageObjectIndex) -> Result<FPackageIndex>
+    {
+        if Object.IsNull()
+        {
+            Ok(FPackageIndex::Null)
+        }
+        else if let Some(Index) = Object.ToExport()
+        {
+            Ok(FPackageIndex::Export(Index))
+        }
+        else
+        {
+            self.Lookup.get(&Object).copied().with_context(|| format!("Unresolved FPackageObjectIndex {:?}", Object))
+        }
+    }
+
+} // impl FResolvedImportTable
 
 /*
 ================

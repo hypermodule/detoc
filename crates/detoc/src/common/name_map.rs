@@ -358,13 +358,14 @@ pub fn SplitNameWithNumber(Name: &str) -> (&str, u32)
 {
     if let Some((Left, Right)) = Name.rsplit_once('_')
     {
-        let HasLeadingZero = Right.len() > 1 && Right.starts_with('0');
-
-        if !HasLeadingZero
+        if matches!(Right.as_bytes(), [b'0'] | [b'1'..=b'9', ..])
         {
-            if let Ok(ParsedNumber) = Right.parse::<u32>()
+            if let Ok(ParsedNumber) = Right.parse::<i32>()
             {
-                return (Left, ParsedNumber + 1);
+                if let Some(InternalNumber) = ParsedNumber.checked_add(1)
+                {
+                    return (Left, InternalNumber as u32);
+                }
             }
         }
     }
@@ -410,6 +411,16 @@ use rstest::rstest;
 #[case("Rocket_4", "Rocket", 5)]
 #[case("BP_Player", "BP_Player", 0)]
 #[case("SM_Cube_2_0", "SM_Cube_2", 1)]
+#[case("Rocket_0", "Rocket", 1)]
+#[case("Rocket_00", "Rocket_00", 0)]
+#[case("Rocket_", "Rocket_", 0)]
+#[case("Rocket_+1", "Rocket_+1", 0)]
+#[case("Rocket_+0", "Rocket_+0", 0)]
+#[case("Rocket_+04", "Rocket_+04", 0)]
+#[case("Rocket_-1", "Rocket_-1", 0)]
+#[case("Rocket_2147483646", "Rocket", 2147483647)]
+#[case("Rocket_2147483647", "Rocket_2147483647", 0)]
+#[case("Rocket_4294967295", "Rocket_4294967295", 0)]
 fn TestSplitName(#[case] Input: &str, #[case] ExpectedName: &str, #[case] ExpectedNumber: u32)
 {
     let (Name, Number) = SplitNameWithNumber(Input);
