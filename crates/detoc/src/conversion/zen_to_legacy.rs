@@ -1,10 +1,107 @@
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use anyhow::{bail, Context, Result, ensure};
+use crate::common::{FPackageId, FPackageIndex};
 use crate::conversion::FZenPackageContext;
+use crate::legacy::{FLegacyNameMap, FMinimalName, FObjectImport};
 use crate::zen::{FExportMapEntry, FPackageImportReference, FPackageObjectIndex, FZenPackageHeader};
 
 /*
 ================
-Constants used for conversion
+FResolvedImportTable
+================
+*/
+
+struct FResolvedImportTable
+{
+    Imports: Vec<FObjectImport>,
+    Lookup: HashMap<FPackageObjectIndex, FPackageIndex>,
+}
+
+impl FResolvedImportTable
+{
+
+fn Resolve(&self, Object: FPackageObjectIndex) -> Result<FPackageIndex>
+{
+    if Object.IsNull()
+    {
+        Ok(FPackageIndex::Null)
+    }
+    else if let Some(Index) = Object.ToExport()
+    {
+        Ok(FPackageIndex::Export(Index))
+    }
+    else
+    {
+        self.Lookup.get(&Object).copied().with_context(|| format!("Unresolved FPackageObjectIndex {:?}", Object))
+    }
+}
+
+} // impl FResolvedImportTable
+
+/*
+================
+BuildImportTable
+================
+*/
+
+fn BuildImportTable(
+    Ctx: &FZenPackageContext,
+    ZenHeader: &FZenPackageHeader,
+    NameMap: &mut FLegacyNameMap,
+) -> Result<FResolvedImportTable>
+{
+    let mut Builder = FImportTableBuilder::New(Ctx, ZenHeader, NameMap);
+
+    let mut PinnedSlots: Vec<Option<TempIndex>> = vec![None; ZenHeader.ImportMap.len()];
+    let mut bHasFailedImportMapEntries = false;
+    for (ZenSlot, &Object) in ZenHeader.ImportMap.iter().enumerate()
+    {
+        if Object.IsNull()
+        {
+            continue;
+        }
+
+        let TempIndex = match Builder.ResolveObject(Object)
+        {
+            Ok(Index) => Index,
+            Err(_) =>
+            {
+                bHasFailedImportMapEntries = true;
+                Builder.PushUnknownImport(Object)
+            }
+        };
+
+        PinnedSlots[ZenSlot] = Some(TempIndex);
+    }
+
+    for ZenExport in &ZenHeader.ExportMap
+    {
+        for Object in [
+            ZenExport.ClassIndex,
+            ZenExport.SuperIndex,
+            ZenExport.TemplateIndex,
+            ZenExport.OuterIndex,
+        ]
+        {
+            if Object.IsImport()
+            {
+                Builder.ResolveObject(Object)?;
+            }
+        }
+    }
+
+    if !bHasFailedImportMapEntries
+    {
+        Builder.AddPrestreamPackages()?;
+    }
+
+    Ok(Builder.Finish(&PinnedSlots))
+}
+
+/*
+================
+FTempImport
 ================
 */
 
@@ -14,17 +111,233 @@ pub const CLASS_CLASS_NAME: &str = "Class";
 pub const OBJECT_CLASS_NAME: &str = "Object";
 pub const PRESTREAM_PACKAGE_CLASS_NAME: &str = "PrestreamPackage";
 
+type TempIndex = usize;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+struct FTempImport
+{
+    ClassPackage: FMinimalName,
+    ClassName: FMinimalName,
+    ObjectName: FMinimalName,
+    OuterIndex: Option<TempIndex>,
+}
+
+impl FTempImport
+{
+
+fn New(
+    NameMap: &mut FLegacyNameMap,
+    ClassPackage: &str,
+    ClassName: &str,
+    ObjectName: &str,
+    OuterIndex: Option<TempIndex>,
+) -> Self
+{
+    let ClassPackage = NameMap.Store(ClassPackage);
+    let ClassName = NameMap.Store(ClassName);
+    let ObjectName = NameMap.Store(ObjectName);
+
+    Self { ClassPackage, ClassName, ObjectName, OuterIndex }
+}
+
+fn UnknownPackage(NameMap: &mut FLegacyNameMap) -> Self
+{
+    Self::New(NameMap, CORE_OBJECT_PACKAGE_NAME, PACKAGE_CLASS_NAME, "/Engine/UnknownPackage", None)
+}
+
+fn Prestream(NameMap: &mut FLegacyNameMap, PackageName: &str) -> Self
+{
+    Self::New(NameMap, CORE_OBJECT_PACKAGE_NAME, PRESTREAM_PACKAGE_CLASS_NAME, PackageName, None)
+}
+
+fn ToObjectImport(&self, ToPackageIndex: impl Fn(TempIndex) -> FPackageIndex) -> FObjectImport
+{
+    FObjectImport
+    {
+        ClassPackage: self.ClassPackage,
+        ClassName: self.ClassName,
+        OuterIndex: self.OuterIndex.map_or(FPackageIndex::Null, ToPackageIndex),
+        ObjectName: self.ObjectName,
+        bIsOptional: false,
+    }
+}
+
+} // impl FTempImport
+
+/*
+================
+FImportTableBuilder
+================
+*/
+
+struct FImportTableBuilder<'a>
+{
+    Ctx: &'a FZenPackageContext<'a>,
+    ZenHeader: &'a FZenPackageHeader,
+    NameMap: &'a mut FLegacyNameMap,
+    Entries: Vec<FTempImport>,
+    EntryLookup: HashMap<FTempImport, TempIndex>,
+    ZenLookup: HashMap<FPackageObjectIndex, TempIndex>,
+}
+
+impl<'a> FImportTableBuilder<'a>
+{
+
+fn New(Ctx: &'a FZenPackageContext<'a>, ZenHeader: &'a FZenPackageHeader, NameMap: &'a mut FLegacyNameMap) -> Self
+{
+    Self
+    {
+        Ctx,
+        ZenHeader,
+        NameMap,
+        Entries: Vec::new(),
+        EntryLookup: HashMap::new(),
+        ZenLookup: HashMap::new(),
+    }
+}
+
+fn Push(&mut self, Entry: FTempImport) -> TempIndex
+{
+    self.Entries.push(Entry);
+    self.Entries.len() - 1
+}
+
+fn ResolveObject(&mut self, Object: FPackageObjectIndex) -> Result<TempIndex>
+{
+    if let Some(&Existing) = self.ZenLookup.get(&Object)
+    {
+        return Ok(Existing);
+    }
+
+    let Resolved = ResolveZenObject(self.Ctx, self.ZenHeader, Object)?;
+    let Index = self.FindOrAdd(&Resolved);
+    self.ZenLookup.insert(Object, Index);
+    Ok(Index)
+}
+
+fn FindOrAdd(&mut self, ZenImport: &ResolvedZenImport) -> TempIndex
+{
+    let OuterIndex = ZenImport.Outer.as_deref().map(|Outer| self.FindOrAdd(Outer));
+
+    let Entry = FTempImport::New(
+        self.NameMap,
+        &ZenImport.ClassPackage,
+        &ZenImport.ClassName,
+        &ZenImport.ObjectName,
+        OuterIndex
+    );
+
+    if let Some(&Existing) = self.EntryLookup.get(&Entry)
+    {
+        return Existing;
+    }
+
+    let Index = self.Push(Entry);
+    self.EntryLookup.insert(Entry, Index);
+    Index
+}
+
+fn PushUnknownImport(&mut self, Object: FPackageObjectIndex) -> TempIndex
+{
+    let Package = FTempImport::UnknownPackage(self.NameMap);
+    let PackageIndex = self.Push(Package);
+
+    let Export = FTempImport::New(
+        self.NameMap,
+        CORE_OBJECT_PACKAGE_NAME,
+        OBJECT_CLASS_NAME,
+        "UnknownExport",
+        Some(PackageIndex)
+    );
+
+    let Index = self.Push(Export);
+    self.ZenLookup.insert(Object, Index);
+    Index
+}
+
+fn AddPrestreamPackages(&mut self) -> Result<()>
+{
+    let mut ImportedPackageIds = HashSet::new();
+    for Entry in &self.Entries
+    {
+        if Entry.OuterIndex.is_some() { continue };
+        let ObjectName = self.NameMap.Resolve(Entry.ObjectName)?;
+        if ObjectName.starts_with("/Script/") { continue };
+        ImportedPackageIds.insert(FPackageId::FromName(ObjectName.as_ref()));
+    }
+
+    for &PackageId in &self.ZenHeader.ImportedPackages
+    {
+        if !ImportedPackageIds.insert(PackageId) { continue };
+        let Some(TargetHeader) = self.Ctx.TryLookup(PackageId) else { continue };
+
+        let Prestream = FTempImport::Prestream(self.NameMap, &TargetHeader.PackageName());
+        self.Push(Prestream);
+    }
+
+    Ok(())
+}
+
+fn Finish(self, PinnedSlots: &[Option<TempIndex>]) -> FResolvedImportTable
+{
+    // a) Layout: final slot -> temp index
+    let mut IsPinned = vec![false; self.Entries.len()];
+    for &TempIndex in PinnedSlots.iter().flatten()
+    {
+        IsPinned[TempIndex] = true;
+    }
+
+    let mut Unpinned = (0..self.Entries.len()).filter(|&TempIndex| !IsPinned[TempIndex]);
+    let mut Layout: Vec<Option<TempIndex>> = PinnedSlots.iter().map(|Slot| Slot.or_else(|| Unpinned.next())).collect();
+    Layout.extend(Unpinned.map(Some));
+
+    // b) Inverse: temp index -> final slot
+    let mut TempToFinal = vec![None; self.Entries.len()];
+    for (FinalSlot, &Slot) in Layout.iter().enumerate()
+    {
+        if let Some(TempIndex) = Slot
+        {
+            TempToFinal[TempIndex].get_or_insert(FinalSlot);
+        }
+    }
+
+    let ToPackageIndex = |Index: TempIndex|
+    {
+        let FinalSlot = TempToFinal[Index].expect("corrupted import slot translation");
+        FPackageIndex::Import(FinalSlot as u32)
+    };
+
+    // c) Materialize imports and remap ZenLookup
+    let Imports = Layout
+        .iter()
+        .map(|&Slot| match Slot
+        {
+            Some(TempIndex) => self.Entries[TempIndex].ToObjectImport(&ToPackageIndex),
+            None => FTempImport::UnknownPackage(self.NameMap).ToObjectImport(&ToPackageIndex),
+        })
+        .collect();
+
+    let Lookup = self.ZenLookup
+        .into_iter()
+        .map(|(Object, TempIndex)| (Object, ToPackageIndex(TempIndex)))
+        .collect();
+
+    FResolvedImportTable { Imports, Lookup }
+}
+
+} // impl FImportTableBuilder
+
 /*
 ================
 ResolvedZenImport
 ================
 */
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug)]
 struct ResolvedZenImport
 {
-    ClassPackage: String,
-    ClassName: String,
+    ClassPackage: Cow<'static, str>,
+    ClassName: Cow<'static, str>,
     ObjectName: String,
     Outer: Option<Box<ResolvedZenImport>>,
 }
@@ -36,19 +349,19 @@ fn Package(ObjectName: impl Into<String>) -> Self
 {
     Self
     {
-        ClassPackage: CORE_OBJECT_PACKAGE_NAME.to_string(),
-        ClassName: PACKAGE_CLASS_NAME.to_string(),
+        ClassPackage: Cow::Borrowed(CORE_OBJECT_PACKAGE_NAME),
+        ClassName: Cow::Borrowed(PACKAGE_CLASS_NAME),
         ObjectName: ObjectName.into(),
         Outer: None,
     }
 }
 
-fn Native(ClassName: &str, ObjectName: impl Into<String>, Outer: Self) -> Self
+fn Native(ClassName: &'static str, ObjectName: impl Into<String>, Outer: Self) -> Self
 {
     Self
     {
-        ClassPackage: CORE_OBJECT_PACKAGE_NAME.to_string(),
-        ClassName: ClassName.to_string(),
+        ClassPackage: Cow::Borrowed(CORE_OBJECT_PACKAGE_NAME),
+        ClassName: Cow::Borrowed(ClassName),
         ObjectName: ObjectName.into(),
         Outer: Some(Box::new(Outer)),
     }
@@ -67,8 +380,8 @@ fn WithClass(Class: Self, ObjectName: impl Into<String>, Outer: Self) -> Result<
 
     Ok(Self
     {
-        ClassPackage: ClassPackage.ObjectName,
-        ClassName: Class.ObjectName,
+        ClassPackage: Cow::Owned(ClassPackage.ObjectName),
+        ClassName: Cow::Owned(Class.ObjectName),
         ObjectName: ObjectName.into(),
         Outer: Some(Box::new(Outer)),
     })
@@ -80,32 +393,31 @@ fn ResolveZenObject(
     Ctx: &FZenPackageContext,
     Header: &FZenPackageHeader,
     Index: FPackageObjectIndex,
-    bTreatNullAsPackage: bool,
 ) -> Result<ResolvedZenImport>
 {
-    match Index
+    if Index.IsScriptImport()
     {
-        FPackageObjectIndex::ScriptImport(_) => ResolveScriptImport(Ctx, Index),
-        FPackageObjectIndex::PackageImport(Ref) => ResolvePackageImport(Ctx, Header, Ref),
-        FPackageObjectIndex::Export(ExportIndex) =>
-        {
-            let Export = Header.ExportMap
-                .get(ExportIndex as usize)
-                .with_context(|| format!("Export index {} out of bounds in {}", ExportIndex, Header.PackageName()))?;
+        ResolveScriptImport(Ctx, Index)
+    }
+    else if let Some(Ref) = Index.ToPackageImportRef()
+    {
+        ResolvePackageImport(Ctx, Header, Ref)
+    }
+    else if let Some(ExportIndex) = Index.ToExport()
+    {
+        let Export = Header.ExportMap
+            .get(ExportIndex as usize)
+            .with_context(|| format!("Export index {} out of bounds in {}", ExportIndex, Header.PackageName()))?;
 
-            ResolvePackageExport(Ctx, Header, Export)
-        }
-        FPackageObjectIndex::Null =>
-        {
-            if bTreatNullAsPackage
-            {
-                Ok(ResolvedZenImport::Package(Header.PackageName()))
-            }
-            else
-            {
-                bail!("Unexpected Null FPackageObjectIndex in package {}", Header.PackageName());
-            }
-        }
+        ResolvePackageExport(Ctx, Header, Export)
+    }
+    else if Index.IsNull()
+    {
+        bail!("Unexpected Null FPackageObjectIndex in package {}", Header.PackageName())
+    }
+    else
+    {
+        bail!("Unknown FPackageObjectIndex type for raw value 0x{:016X} in package {}", Index.ToRaw(), Header.PackageName())
     }
 }
 
@@ -172,7 +484,7 @@ fn ResolvePackageImport(
     let Target = TargetHeader.ExportMap
         .iter()
         .find(|Export| Export.IsPublicExport() && Export.PublicExportHash == PublicExportHash)
-        .with_context(|| format!("PublicExportHash 0x{:018X} not found in package {:?}", PublicExportHash, TargetHeader.PackageName()))?;
+        .with_context(|| format!("PublicExportHash 0x{:016X} not found in package {:?}", PublicExportHash, TargetHeader.PackageName()))?;
 
     ResolvePackageExport(Ctx, TargetHeader, Target)
 }
@@ -184,8 +496,68 @@ fn ResolvePackageExport(
 ) -> Result<ResolvedZenImport>
 {
     let ExportName = Header.NameMap.Resolve(Export.ObjectName).into_owned();
-    let ResolvedClass = ResolveZenObject(Ctx, Header, Export.ClassIndex, false)?;
-    let ResolvedOuter = ResolveZenObject(Ctx, Header, Export.OuterIndex, true)?;
+    let ResolvedClass = ResolveZenObject(Ctx, Header, Export.ClassIndex)?;
+
+    let ResolvedOuter = if Export.OuterIndex.IsNull()
+    {
+        ResolvedZenImport::Package(Header.PackageName())
+    }
+    else
+    {
+        ResolveZenObject(Ctx, Header, Export.OuterIndex)?
+    };
+
     ResolvedZenImport::WithClass(ResolvedClass, &ExportName, ResolvedOuter)
         .with_context(|| format!("Failed to resolve export '{}' in {}", ExportName, Header.PackageName()))
 }
+
+/*
+================
+Tests
+================
+*/
+
+#[cfg(test)]
+mod Tests
+{
+
+use crate::common::EngineVersion;
+use crate::container::FIoStoreEnvironment;
+use super::*;
+
+#[test]
+fn TestDebug() -> Result<()>
+{
+    let EngineVersion = EngineVersion::UE5_4;
+    let PackageFileVersion = EngineVersion.PackageFileVersion();
+
+    let PakPath = "/home/hyper/Documents/Unreal Projects/ThirdPersonBpUE5_4/Linux/ThirdPersonBpUE5_4/Content/Paks/";
+    let Env = FIoStoreEnvironment::Open(PakPath, &HashMap::default())?;
+
+    let PackageId = FPackageId::FromName("/Game/LevelPrototyping/Materials/MI_Shiny_Green");
+
+    let Ctx = FZenPackageContext::Build(&Env, PackageFileVersion, &[PackageId])?;
+
+    let ZenHeader = Ctx.Lookup(PackageId)?;
+
+    let mut NameMap = FLegacyNameMap::default();
+
+    let Bla = BuildImportTable(&Ctx, ZenHeader, &mut NameMap);
+
+    /*
+    let PackageId = FPackageId::FromRaw(5839142874408644308);
+
+    let Ctx = FZenPackageContext::Build(&Env, PackageFileVersion, &[PackageId]);
+
+    let ZenHeaderPath = "tests/UE5_4/BP_ThirdPersonCharacter.uheader";
+
+
+    let OriginalHeaderBytes = fs::read(ZenHeaderPath).with_context(|| format!("Failed to open {:?}", ZenHeaderPath))?;
+    let mut Reader = BinaryReader::New(&OriginalHeaderBytes);
+    let ZenHeader = FZenPackageHeader::Read(&mut Reader, ContainerHeaderVersion, PackageFileVersion, None)?;
+     */
+
+    Ok(())
+}
+
+} // mod Tests

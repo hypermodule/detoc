@@ -95,7 +95,7 @@ pub fn Lookup(&self, PackageId: FPackageId) -> Result<&FZenPackageHeader>
 
 pub fn FindScriptObject(&self, Index: FPackageObjectIndex) -> Result<&FScriptObjectEntry>
 {
-    ensure!(matches!(Index, FPackageObjectIndex::ScriptImport(_)), "Expected ScriptImport but got {:?}", Index);
+    ensure!(Index.IsScriptImport(), "Expected ScriptImport but got {:?}", Index);
 
     self.ScriptObjectStore
         .Find(Index)

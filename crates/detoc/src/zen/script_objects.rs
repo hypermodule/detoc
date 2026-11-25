@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use anyhow::{bail, Result, Context, ensure};
+use std::fmt::{Debug, Formatter};
+use anyhow::Result;
 use crate::io::{BinaryReader, BinaryWriter};
 use crate::common::{EMappedNameType, FMappedName, FNameMap};
 use crate::common::hashing::CityHashUtf16WithAsciiMapper;
@@ -107,15 +108,20 @@ FPackageObjectIndex
 ================
 */
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum FPackageObjectIndex
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FPackageObjectIndex(u64);
+
+impl Default for FPackageObjectIndex
 {
-    Export(u32),
-    ScriptImport(u64),
-    PackageImport(FPackageImportReference),
-    #[default]
-    Null,
+
+#[inline]
+fn default() -> Self
+{
+    Self::NULL
 }
+
+} // impl Default for FPackageObjectIndex
 
 impl FPackageObjectIndex
 {
@@ -127,26 +133,37 @@ const INDEX_MASK: u64 = (1 << Self::INDEX_BITS) - 1;
 const TYPE_SHIFT: u64 = Self::INDEX_BITS;
 const INVALID_ID: u64 = !0;
 
-pub fn NewExport(ExportIndex: u32) -> Self
+pub const NULL: Self = Self(Self::INVALID_ID);
+
+#[inline]
+pub const fn FromRaw(TypeAndId: u64) -> Self
 {
-    Self::Export(ExportIndex)
+    Self(TypeAndId)
 }
 
-pub fn NewScriptImport(Hash: u64) -> Self
+#[inline]
+pub const fn ToRaw(self) -> u64
 {
-    assert!(Hash <= Self::INDEX_MASK, "Hash {Hash} exceeds 62-bit maximum ({})", Self::INDEX_MASK);
-    Self::ScriptImport(Hash)
+    self.0
 }
 
-pub fn NewPackageImport(ImportedPackageIndex: u32, ImportedPublicExportHashIndex: u32) -> Self
+#[inline]
+pub fn FromExport(Index: u32) -> Self
 {
-    let ImportRef = FPackageImportReference::New(ImportedPackageIndex, ImportedPublicExportHashIndex);
-    Self::PackageImport(ImportRef)
+    Self(((EPackageObjectIndexType::Export as u64) << Self::TYPE_SHIFT) | (Index as u64))
 }
 
-pub fn NewNull() -> Self
+#[inline]
+pub fn FromScriptHash(Hash: u64) -> Self
 {
-    Self::Null
+    assert!(Hash <= Self::INDEX_MASK, "Hash 0x{Hash:016X} exceeds 62-bit maximum ({})", Self::INDEX_MASK);
+    Self(((EPackageObjectIndexType::ScriptImport as u64) << Self::TYPE_SHIFT) | (Hash & Self::INDEX_MASK))
+}
+
+#[inline]
+pub fn FromPackageImport(ImportRef: FPackageImportReference) -> Self
+{
+    Self(((EPackageObjectIndexType::PackageImport as u64) << Self::TYPE_SHIFT) | ImportRef.Pack())
 }
 
 pub fn FromObjectPath(ObjectPath: &str) -> Self
@@ -157,74 +174,104 @@ pub fn FromObjectPath(ObjectPath: &str) -> Self
         _ => Byte.to_ascii_lowercase(),
     });
 
-    Self::NewScriptImport(Hash & Self::INDEX_MASK)
+    Self::FromScriptHash(Hash & Self::INDEX_MASK)
 }
 
-pub fn IsNull(&self) -> bool
+#[inline]
+pub fn IsNull(self) -> bool
 {
-    matches!(self, Self::Null)
+    self.0 == Self::INVALID_ID
 }
 
-pub fn FromRaw(TypeAndIndex: u64) -> Result<Self>
+#[inline]
+pub fn IsExport(self) -> bool
 {
-    let Type = EPackageObjectIndexType::FromU8((TypeAndIndex >> Self::TYPE_SHIFT) as u8)?;
-    let Index = TypeAndIndex & Self::INDEX_MASK;
+    (self.0 >> Self::TYPE_SHIFT) == (EPackageObjectIndexType::Export as u64)
+}
 
-    match Type
+#[inline]
+pub fn IsImport(self) -> bool
+{
+    self.IsScriptImport() || self.IsPackageImport()
+}
+
+#[inline]
+pub fn IsScriptImport(self) -> bool
+{
+    (self.0 >> Self::TYPE_SHIFT) == (EPackageObjectIndexType::ScriptImport as u64)
+}
+
+#[inline]
+pub fn IsPackageImport(self) -> bool
+{
+    (self.0 >> Self::TYPE_SHIFT) == (EPackageObjectIndexType::PackageImport as u64)
+}
+
+#[inline]
+pub fn Value(self) -> u64
+{
+    self.0 & Self::INDEX_MASK
+}
+
+#[inline]
+pub fn ToExport(self) -> Option<u32>
+{
+    self.IsExport().then_some(self.0 as u32)
+}
+
+#[inline]
+pub fn ToPackageImportRef(self) -> Option<FPackageImportReference>
+{
+    if self.IsPackageImport()
     {
-        EPackageObjectIndexType::Export =>
-        {
-            let ExportIndex = u32::try_from(Index)
-                .with_context(|| format!("Export index 0x{Index:X} exceeds u32::MAX"))?;
-
-            Ok(Self::Export(ExportIndex))
-        }
-        EPackageObjectIndexType::ScriptImport =>
-        {
-            Ok(Self::ScriptImport(Index))
-        }
-        EPackageObjectIndexType::PackageImport =>
-        {
-            Ok(Self::PackageImport(FPackageImportReference::Unpack(Index)))
-        }
-        EPackageObjectIndexType::Null =>
-        {
-            ensure!(TypeAndIndex == Self::INVALID_ID, "Invalid Null FPackageObjectIndex value: 0x{TypeAndIndex:X}");
-            Ok(Self::Null)
-        }
+        Some(FPackageImportReference::Unpack(self.Value()))
     }
-}
-
-pub fn ToRaw(&self) -> u64
-{
-    fn Pack(Type: EPackageObjectIndexType, Index: u64) -> u64
+    else
     {
-        ((Type as u64) << FPackageObjectIndex::TYPE_SHIFT) | Index
-    }
-
-    match *self
-    {
-        FPackageObjectIndex::Export(ExportIndex) => Pack(EPackageObjectIndexType::Export, ExportIndex as u64),
-        FPackageObjectIndex::ScriptImport(Hash) => Pack(EPackageObjectIndexType::ScriptImport, Hash),
-        FPackageObjectIndex::PackageImport(ImportRef) => Pack(EPackageObjectIndexType::PackageImport, ImportRef.Pack()),
-        FPackageObjectIndex::Null => Self::INVALID_ID,
+        None
     }
 }
 
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
-    let TypeAndIndex = Ar.ReadU64()?;
-    Self::FromRaw(TypeAndIndex)
+    Ok(Self(Ar.ReadU64()?))
 }
 
 pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 {
-    let TypeAndIndex = self.ToRaw();
-    Ar.WriteU64(TypeAndIndex)?;
-    Ok(())
+    Ar.WriteU64(self.0)
 }
 
 } // impl FPackageObjectIndex
+
+impl Debug for FPackageObjectIndex
+{
+
+fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
+{
+    if self.IsNull()
+    {
+        write!(f, "Null")
+    }
+    else if let Some(Index) = self.ToExport()
+    {
+        write!(f, "Export({Index})")
+    }
+    else if self.IsScriptImport()
+    {
+        write!(f, "ScriptImport(0x{:016X})", self.Value())
+    }
+    else if let Some(ImportRef) = self.ToPackageImportRef()
+    {
+        write!(f, "PackageImport({ImportRef:?})")
+    }
+    else
+    {
+        write!(f, "Unknown(0x{:016X})", self.0)
+    }
+}
+
+} // impl Debug for FPackageObjectIndex
 
 /*
 ================
@@ -290,27 +337,9 @@ enum EPackageObjectIndexType
     Export        = 0,
     ScriptImport  = 1,
     PackageImport = 2,
+    #[allow(dead_code)]
     Null          = 3,
 }
-
-impl EPackageObjectIndexType
-{
-
-pub fn FromU8(Value: u8) -> Result<Self>
-{
-    use EPackageObjectIndexType::*;
-
-    match Value
-    {
-        0 => Ok(Export),
-        1 => Ok(ScriptImport),
-        2 => Ok(PackageImport),
-        3 => Ok(Null),
-        _ => bail!("Unsupported EPackageObjectIndexType value: {}", Value)
-    }
-}
-
-} // impl EPackageObjectIndexType
 
 /*
 ================
@@ -357,38 +386,6 @@ fn TestScriptObjectsRoundTrip(#[case] ScriptObjectsPath: &str) -> Result<()>
 
     assert_eq!(OriginalBytes, NewBytes);
 
-    Ok(())
-}
-
-#[test]
-fn TestFPackageObjectIndexRoundTripExport() -> Result<()>
-{
-    let PackageObjectIndex = FPackageObjectIndex::NewExport(123);
-    assert_eq!(PackageObjectIndex, FPackageObjectIndex::FromRaw(PackageObjectIndex.ToRaw())?);
-    Ok(())
-}
-
-#[test]
-fn TestFPackageObjectIndexRoundTripScriptImport() -> Result<()>
-{
-    let PackageObjectIndex = FPackageObjectIndex::NewScriptImport(123);
-    assert_eq!(PackageObjectIndex, FPackageObjectIndex::FromRaw(PackageObjectIndex.ToRaw())?);
-    Ok(())
-}
-
-#[test]
-fn TestFPackageObjectIndexRoundTripPackageImport() -> Result<()>
-{
-    let PackageObjectIndex = FPackageObjectIndex::NewPackageImport(123, 456);
-    assert_eq!(PackageObjectIndex, FPackageObjectIndex::FromRaw(PackageObjectIndex.ToRaw())?);
-    Ok(())
-}
-
-#[test]
-fn TestFPackageObjectIndexRoundTripNull() -> Result<()>
-{
-    let PackageObjectIndex = FPackageObjectIndex::NewNull();
-    assert_eq!(PackageObjectIndex, FPackageObjectIndex::FromRaw(PackageObjectIndex.ToRaw())?);
     Ok(())
 }
 

@@ -383,21 +383,6 @@ impl FPackageIndex
     
 pub const SIZE: usize = 4; // Serialized as a single i32
 
-pub fn NewNull() -> Self
-{
-    FPackageIndex::Null
-}
-
-pub fn NewImport(ImportIndex: u32) -> Self
-{
-    FPackageIndex::Import(ImportIndex)
-}
-
-pub fn NewExport(ExportIndex: u32) -> Self
-{
-    FPackageIndex::Export(ExportIndex)
-}
-
 pub fn IsNull(&self) -> bool
 {
     matches!(self, FPackageIndex::Null)

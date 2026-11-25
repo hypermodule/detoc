@@ -923,7 +923,7 @@ FMinimalName
 ================
 */
 
-#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
 pub struct FMinimalName
 {
     pub Index: i32,
