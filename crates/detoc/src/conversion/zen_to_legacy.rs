@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{bail, Context, Result, ensure};
 use crate::common::{FPackageId, FPackageIndex};
 use crate::conversion::FZenPackageContext;
-use crate::legacy::{FLegacyNameMap, FMinimalName, FObjectExport, FObjectImport};
+use crate::legacy::{EObjectDataResourceVersion, FLegacyNameMap, FMinimalName, FObjectDataResource, FObjectExport, FObjectImport};
 use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, FExportMapEntry};
 use crate::zen::{FExternalDependencyArc, FPackageImportReference, FPackageObjectIndex, FZenPackageHeader};
 
@@ -322,6 +322,45 @@ fn BuildPreloadDependencies(ZenHeader: &FZenPackageHeader, Exports: &mut [FObjec
     }
 
     Ok(PreloadDependencies)
+}
+
+/*
+================
+BuildDataResources
+================
+*/
+
+fn BuildDataResources(ZenHeader: &FZenPackageHeader) -> (Option<EObjectDataResourceVersion>, Vec<FObjectDataResource>)
+{
+    let DataResourceVersion = if ZenHeader.BulkData.is_empty()
+    {
+        None
+    }
+    else if ZenHeader.BulkData.iter().any(|Entry| Entry.CookedIndex != 0)
+    {
+        Some(EObjectDataResourceVersion::AddedCookedIndex)
+    }
+    else
+    {
+        Some(EObjectDataResourceVersion::Initial)
+    };
+
+    let DataResources: Vec<FObjectDataResource> = ZenHeader.BulkData
+        .iter()
+        .map(|Entry| FObjectDataResource
+        {
+            Flags: 0,
+            CookedIndex: Entry.CookedIndex,
+            SerialOffset: Entry.SerialOffset,
+            DuplicateSerialOffset: Entry.DuplicateSerialOffset,
+            SerialSize: Entry.SerialSize,
+            RawSize: Entry.SerialSize,
+            OuterIndex: FPackageIndex::Null,
+            LegacyBulkDataFlags: Entry.Flags,
+        })
+        .collect();
+
+    (DataResourceVersion, DataResources)
 }
 
 /*
