@@ -4,7 +4,68 @@ use anyhow::{bail, Context, Result, ensure};
 use crate::common::{FPackageId, FPackageIndex};
 use crate::conversion::FZenPackageContext;
 use crate::legacy::{FLegacyNameMap, FMinimalName, FObjectExport, FObjectImport};
-use crate::zen::{EExportFilterFlags, EObjectFlags, FExportMapEntry, FPackageImportReference, FPackageObjectIndex, FZenPackageHeader};
+use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, FExportMapEntry};
+use crate::zen::{FExternalDependencyArc, FPackageImportReference, FPackageObjectIndex, FZenPackageHeader};
+
+/*
+================
+BuildImportTable
+================
+*/
+
+fn BuildImportTable(
+    Ctx: &FZenPackageContext,
+    ZenHeader: &FZenPackageHeader,
+    NameMap: &mut FLegacyNameMap,
+) -> Result<FResolvedImportTable>
+{
+    let mut Builder = FImportTableBuilder::New(Ctx, ZenHeader, NameMap);
+
+    let mut PinnedSlots: Vec<Option<TempIndex>> = vec![None; ZenHeader.ImportMap.len()];
+    let mut bHasFailedImportMapEntries = false;
+    for (ZenSlot, &Object) in ZenHeader.ImportMap.iter().enumerate()
+    {
+        if Object.IsNull()
+        {
+            continue;
+        }
+
+        let TempIndex = match Builder.ResolveObject(Object)
+        {
+            Ok(Index) => Index,
+            Err(_) =>
+                {
+                    bHasFailedImportMapEntries = true;
+                    Builder.PushUnknownImport(Object)
+                }
+        };
+
+        PinnedSlots[ZenSlot] = Some(TempIndex);
+    }
+
+    for ZenExport in &ZenHeader.ExportMap
+    {
+        for Object in [
+            ZenExport.ClassIndex,
+            ZenExport.SuperIndex,
+            ZenExport.TemplateIndex,
+            ZenExport.OuterIndex,
+        ]
+        {
+            if Object.IsImport()
+            {
+                Builder.ResolveObject(Object)?;
+            }
+        }
+    }
+
+    if !bHasFailedImportMapEntries
+    {
+        Builder.AddPrestreamPackages()?;
+    }
+
+    Ok(Builder.Finish(&PinnedSlots))
+}
 
 /*
 ================
@@ -97,62 +158,228 @@ fn BuildExports(
 
 /*
 ================
-BuildImportTable
+BuildPreloadDependencies
 ================
 */
 
-fn BuildImportTable(
-    Ctx: &FZenPackageContext,
-    ZenHeader: &FZenPackageHeader,
-    NameMap: &mut FLegacyNameMap,
-) -> Result<FResolvedImportTable>
+fn BuildPreloadDependencies(ZenHeader: &FZenPackageHeader, Exports: &mut [FObjectExport]) -> Result<Vec<FPackageIndex>>
 {
-    let mut Builder = FImportTableBuilder::New(Ctx, ZenHeader, NameMap);
+    let mut Deps = vec![FStandaloneExportDependencies::default(); Exports.len()];
 
-    let mut PinnedSlots: Vec<Option<TempIndex>> = vec![None; ZenHeader.ImportMap.len()];
-    let mut bHasFailedImportMapEntries = false;
-    for (ZenSlot, &Object) in ZenHeader.ImportMap.iter().enumerate()
+    if !ZenHeader.DependencyBundleEntries.is_empty() // >= UE 5.3
     {
-        if Object.IsNull()
+        ensure!(ZenHeader.DependencyBundleHeaders.len() == Exports.len(), "Expected one DependencyBundleHeader for each export");
+
+        for (Dep, BundleHeader) in Deps.iter_mut().zip(&ZenHeader.DependencyBundleHeaders)
         {
+            let FirstEntryIndex = usize::try_from(BundleHeader.FirstEntryIndex)?;
+
+            // CreateBeforeCreateDependencies
+            let LastCreateBeforeCreateIndex = FirstEntryIndex + BundleHeader.CreateBeforeCreateDependencies as usize;
+            for BundleEntry in &ZenHeader.DependencyBundleEntries[FirstEntryIndex..LastCreateBeforeCreateIndex]
+            {
+                Dep.CreateBeforeCreate.push(BundleEntry.LocalImportOrExportIndex);
+            }
+
+            // SerializeBeforeCreateDependencies
+            let LastSerializeBeforeCreateIndex = LastCreateBeforeCreateIndex + BundleHeader.SerializeBeforeCreateDependencies as usize;
+            for BundleEntry in &ZenHeader.DependencyBundleEntries[LastCreateBeforeCreateIndex..LastSerializeBeforeCreateIndex]
+            {
+                Dep.SerializeBeforeCreate.push(BundleEntry.LocalImportOrExportIndex);
+            }
+
+            // CreateBeforeSerializeDependencies
+            let LastCreateBeforeSerializeIndex = LastSerializeBeforeCreateIndex + BundleHeader.CreateBeforeSerializeDependencies as usize;
+            for BundleEntry in &ZenHeader.DependencyBundleEntries[LastSerializeBeforeCreateIndex..LastCreateBeforeSerializeIndex]
+            {
+                Dep.CreateBeforeSerialize.push(BundleEntry.LocalImportOrExportIndex);
+            }
+
+            // SerializeBeforeSerializeDependencies
+            let LastSerializeBeforeSerializeIndex = LastCreateBeforeSerializeIndex + BundleHeader.SerializeBeforeSerializeDependencies as usize;
+            for BundleEntry in &ZenHeader.DependencyBundleEntries[LastCreateBeforeSerializeIndex..LastSerializeBeforeSerializeIndex]
+            {
+                Dep.SerializeBeforeSerialize.push(BundleEntry.LocalImportOrExportIndex);
+            }
+        }
+    }
+    else if !ZenHeader.ExportBundleHeaders.is_empty() // < UE 5.3
+    {
+        for BundleHeader in &ZenHeader.ExportBundleHeaders
+        {
+            for Index in 1..BundleHeader.EntryCount
+            {
+                let FromBundleEntryIndex = BundleHeader.FirstEntryIndex + Index - 1;
+                let FromBundleEntry = ZenHeader.ExportBundleEntries[FromBundleEntryIndex as usize];
+
+                let ToBundleEntryIndex = BundleHeader.FirstEntryIndex + Index;
+                let ToBundleEntry = ZenHeader.ExportBundleEntries[ToBundleEntryIndex as usize];
+
+                let FromIndex = FPackageIndex::Export(FromBundleEntry.LocalExportIndex);
+                let FromCmd = FromBundleEntry.CommandType;
+
+                let ToExportIndex = ToBundleEntry.LocalExportIndex;
+                let ToCmd = ToBundleEntry.CommandType;
+
+                AddDependency(&mut Deps, FromIndex, ToExportIndex, FromCmd, ToCmd)?;
+            }
+        }
+
+        for InternalArc in &ZenHeader.InternalDependencyArcs
+        {
+            let FromExportBundleIndex = usize::try_from(InternalArc.FromExportBundleIndex)?;
+            let FromExportBundle = ZenHeader.ExportBundleHeaders[FromExportBundleIndex];
+            let FromExportBundleLastEntryIndex = FromExportBundle.FirstEntryIndex + FromExportBundle.EntryCount - 1;
+            let FromExportBundleLastEntry = ZenHeader.ExportBundleEntries[FromExportBundleLastEntryIndex as usize];
+
+            let FromExportIndex = FPackageIndex::Export(FromExportBundleLastEntry.LocalExportIndex);
+            let FromCmd = FromExportBundleLastEntry.CommandType;
+
+            let ToExportBundleIndex = usize::try_from(InternalArc.ToExportBundleIndex)?;
+            let ToExportBundle = ZenHeader.ExportBundleHeaders[ToExportBundleIndex];
+            let ToExportBundleFirstEntry = ZenHeader.ExportBundleEntries[ToExportBundle.FirstEntryIndex as usize];
+
+            let ToExportIndex = ToExportBundleFirstEntry.LocalExportIndex;
+            let ToCmd = ToExportBundleFirstEntry.CommandType;
+
+            AddDependency(&mut Deps, FromExportIndex, ToExportIndex, FromCmd, ToCmd)?;
+        }
+
+        let AllExternalArcs: Vec<&FExternalDependencyArc> = ZenHeader.ExternalPackageDependencies
+            .iter()
+            .flat_map(|ExternalDep| ExternalDep.ExternalDependencyArcs.iter())
+            .collect();
+
+        for ExternalArc in AllExternalArcs
+        {
+            let ToExportBundleIndex = usize::try_from(ExternalArc.ToExportBundleIndex)?;
+            let ToExportBundle = ZenHeader.ExportBundleHeaders[ToExportBundleIndex];
+            let ToExportBundleEntry = ZenHeader.ExportBundleEntries[ToExportBundle.FirstEntryIndex as usize];
+            let ToExportIndex = ToExportBundleEntry.LocalExportIndex;
+            let ToCmd = ToExportBundleEntry.CommandType;
+
+            let FromImportIndex = FPackageIndex::Import(u32::try_from(ExternalArc.FromImportIndex)?);
+            let FromCmd = ExternalArc.FromCommandType;
+
+            AddDependency(&mut Deps, FromImportIndex, ToExportIndex, FromCmd, ToCmd)?;
+        }
+    }
+
+    let mut PreloadDependencies = Vec::new();
+
+    for (ExportIndex, Export) in Exports.iter_mut().enumerate()
+    {
+        let ExportDeps = &mut Deps[ExportIndex];
+
+        // Ensure that Outer is a CreateBeforeCreate dependency
+        if !Export.OuterIndex.IsNull() && !ExportDeps.CreateBeforeCreate.contains(&Export.OuterIndex)
+        {
+            ExportDeps.CreateBeforeCreate.push(Export.OuterIndex);
+        }
+
+        // Ensure that Super is a CreateBeforeCreate dependency
+        if !Export.SuperIndex.IsNull() && !ExportDeps.CreateBeforeCreate.contains(&Export.SuperIndex)
+        {
+            ExportDeps.CreateBeforeCreate.push(Export.SuperIndex);
+        }
+
+        // Ensure that Class is a SerializeBeforeCreate dependency
+        if !Export.ClassIndex.IsNull() && !ExportDeps.SerializeBeforeCreate.contains(&Export.ClassIndex)
+        {
+            ExportDeps.SerializeBeforeCreate.push(Export.ClassIndex);
+        }
+
+        // Ensure that Template is a SerializeBeforeCreate dependency
+        if !Export.TemplateIndex.IsNull() && !ExportDeps.SerializeBeforeCreate.contains(&Export.TemplateIndex)
+        {
+            ExportDeps.SerializeBeforeCreate.push(Export.TemplateIndex);
+        }
+
+        // If all dependencies are empty, skip this export
+        if ExportDeps.CreateBeforeCreate.is_empty() &&
+            ExportDeps.SerializeBeforeCreate.is_empty() &&
+            ExportDeps.CreateBeforeSerialize.is_empty() &&
+            ExportDeps.SerializeBeforeSerialize.is_empty()
+        {
+            Export.FirstExportDependencyIndex = -1;
+            Export.SerializeBeforeSerializeDependencies = 0;
+            Export.CreateBeforeSerializeDependencies = 0;
+            Export.SerializeBeforeCreateDependencies = 0;
+            Export.CreateBeforeCreateDependencies = 0;
             continue;
         }
 
-        let TempIndex = match Builder.ResolveObject(Object)
-        {
-            Ok(Index) => Index,
-            Err(_) =>
-            {
-                bHasFailedImportMapEntries = true;
-                Builder.PushUnknownImport(Object)
-            }
-        };
+        Export.FirstExportDependencyIndex = i32::try_from(PreloadDependencies.len())?;
+        Export.SerializeBeforeSerializeDependencies = i32::try_from(ExportDeps.SerializeBeforeSerialize.len())?;
+        Export.CreateBeforeSerializeDependencies = i32::try_from(ExportDeps.CreateBeforeSerialize.len())?;
+        Export.SerializeBeforeCreateDependencies = i32::try_from(ExportDeps.SerializeBeforeCreate.len())?;
+        Export.CreateBeforeCreateDependencies = i32::try_from(ExportDeps.CreateBeforeCreate.len())?;
 
-        PinnedSlots[ZenSlot] = Some(TempIndex);
+        PreloadDependencies.append(&mut ExportDeps.SerializeBeforeSerialize);
+        PreloadDependencies.append(&mut ExportDeps.CreateBeforeSerialize);
+        PreloadDependencies.append(&mut ExportDeps.SerializeBeforeCreate);
+        PreloadDependencies.append(&mut ExportDeps.CreateBeforeCreate);
     }
 
-    for ZenExport in &ZenHeader.ExportMap
+    Ok(PreloadDependencies)
+}
+
+/*
+================
+FStandaloneExportDependencies
+================
+*/
+
+#[derive(Debug, Clone, Default)]
+struct FStandaloneExportDependencies
+{
+    SerializeBeforeSerialize: Vec<FPackageIndex>,
+    CreateBeforeSerialize: Vec<FPackageIndex>,
+    SerializeBeforeCreate: Vec<FPackageIndex>,
+    CreateBeforeCreate: Vec<FPackageIndex>,
+}
+
+fn AddDependency(
+    Deps: &mut [FStandaloneExportDependencies],
+    FromIndex: FPackageIndex,
+    ToExportIndex: u32,
+    FromCmd: EExportCommandType,
+    ToCmd: EExportCommandType,
+) -> Result<()>
+{
+    use EExportCommandType::*;
+
+    if let FPackageIndex::Export(FromExportIndex) = FromIndex && FromExportIndex == ToExportIndex
     {
-        for Object in [
-            ZenExport.ClassIndex,
-            ZenExport.SuperIndex,
-            ZenExport.TemplateIndex,
-            ZenExport.OuterIndex,
-        ]
+        if FromCmd != Create || ToCmd != Serialize
         {
-            if Object.IsImport()
-            {
-                Builder.ResolveObject(Object)?;
-            }
+            bail!("Invalid export bundle composition (Export={:?}, FromCmd={:?}, ToCmd={:?})", ToExportIndex, FromCmd, ToCmd);
+        }
+    }
+    else if ToCmd == Create
+    {
+        if FromCmd == Create // CreateBeforeCreate
+        {
+            Deps[ToExportIndex as usize].CreateBeforeCreate.push(FromIndex);
+        }
+        else if FromCmd == Serialize // SerializeBeforeCreate
+        {
+            Deps[ToExportIndex as usize].SerializeBeforeCreate.push(FromIndex);
+        }
+    }
+    else if ToCmd == Serialize
+    {
+        if FromCmd == Create // CreateBeforeSerialize
+        {
+            Deps[ToExportIndex as usize].CreateBeforeSerialize.push(FromIndex);
+        }
+        else if FromCmd == Serialize // SerializeBeforeSerialize
+        {
+            Deps[ToExportIndex as usize].SerializeBeforeSerialize.push(FromIndex);
         }
     }
 
-    if !bHasFailedImportMapEntries
-    {
-        Builder.AddPrestreamPackages()?;
-    }
-
-    Ok(Builder.Finish(&PinnedSlots))
+    Ok(())
 }
 
 /*
@@ -170,21 +397,21 @@ struct FResolvedImportTable
 impl FResolvedImportTable
 {
 
-    fn Resolve(&self, Object: FPackageObjectIndex) -> Result<FPackageIndex>
+fn Resolve(&self, Object: FPackageObjectIndex) -> Result<FPackageIndex>
+{
+    if Object.IsNull()
     {
-        if Object.IsNull()
-        {
-            Ok(FPackageIndex::Null)
-        }
-        else if let Some(Index) = Object.ToExport()
-        {
-            Ok(FPackageIndex::Export(Index))
-        }
-        else
-        {
-            self.Lookup.get(&Object).copied().with_context(|| format!("Unresolved FPackageObjectIndex {:?}", Object))
-        }
+        Ok(FPackageIndex::Null)
     }
+    else if let Some(Index) = Object.ToExport()
+    {
+        Ok(FPackageIndex::Export(Index))
+    }
+    else
+    {
+        self.Lookup.get(&Object).copied().with_context(|| format!("Unresolved FPackageObjectIndex {:?}", Object))
+    }
+}
 
 } // impl FResolvedImportTable
 

@@ -1039,9 +1039,9 @@ pub struct FObjectExport
     pub bIsAsset: bool,
     pub bGeneratePublicHash: bool,
     pub FirstExportDependencyIndex: i32,
-    pub SerializationBeforeSerializationDependencies: i32,
-    pub CreateBeforeSerializationDependencies: i32,
-    pub SerializationBeforeCreateDependencies: i32,
+    pub SerializeBeforeSerializeDependencies: i32,
+    pub CreateBeforeSerializeDependencies: i32,
+    pub SerializeBeforeCreateDependencies: i32,
     pub CreateBeforeCreateDependencies: i32,
     pub ScriptSerializationStartOffset: i64,
     pub ScriptSerializationEndOffset: i64,
@@ -1145,9 +1145,9 @@ pub fn Read(
         bIsAsset,
         bGeneratePublicHash,
         FirstExportDependencyIndex,
-        SerializationBeforeSerializationDependencies,
-        CreateBeforeSerializationDependencies,
-        SerializationBeforeCreateDependencies,
+        SerializeBeforeSerializeDependencies: SerializationBeforeSerializationDependencies,
+        CreateBeforeSerializeDependencies: CreateBeforeSerializationDependencies,
+        SerializeBeforeCreateDependencies: SerializationBeforeCreateDependencies,
         CreateBeforeCreateDependencies,
         ScriptSerializationStartOffset,
         ScriptSerializationEndOffset,
@@ -1197,9 +1197,9 @@ pub fn Write(
     }
 
     Ar.WriteI32(self.FirstExportDependencyIndex)?;
-    Ar.WriteI32(self.SerializationBeforeSerializationDependencies)?;
-    Ar.WriteI32(self.CreateBeforeSerializationDependencies)?;
-    Ar.WriteI32(self.SerializationBeforeCreateDependencies)?;
+    Ar.WriteI32(self.SerializeBeforeSerializeDependencies)?;
+    Ar.WriteI32(self.CreateBeforeSerializeDependencies)?;
+    Ar.WriteI32(self.SerializeBeforeCreateDependencies)?;
     Ar.WriteI32(self.CreateBeforeCreateDependencies)?;
 
     if PackageFileVersion.FileVersionUE5 >= ScriptSerializationOffset as i32 && !bUsesUnversionedPropertySerialization
