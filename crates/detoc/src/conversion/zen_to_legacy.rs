@@ -1,11 +1,155 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use anyhow::{bail, Context, Result, ensure};
-use crate::common::{FPackageId, FPackageIndex};
+use crate::common::{EIoChunkType, FPackageId, FPackageIndex};
 use crate::conversion::FZenPackageContext;
-use crate::legacy::{EObjectDataResourceVersion, FLegacyNameMap, FMinimalName, FObjectDataResource, FObjectExport, FObjectImport};
-use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, FExportMapEntry};
-use crate::zen::{FExternalDependencyArc, FPackageImportReference, FPackageObjectIndex, FZenPackageHeader};
+use crate::io::BinaryWriter;
+use crate::legacy::{EObjectDataResourceVersion, FGenerationInfo, FLegacyNameMap, FLegacyPackageFileSummary};
+use crate::legacy::{FObjectDataResource, FObjectExport, FObjectImport, FLegacyPackageHeader, FMinimalName};
+use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, FExportMapEntry, FExternalDependencyArc};
+use crate::zen::{FPackageImportReference, FPackageObjectIndex, FZenPackageHeader};
+
+/*
+================
+ConvertPackageToLegacy
+================
+*/
+
+pub fn ConvertPackageToLegacy(Ctx: &FZenPackageContext, PackageId: FPackageId) -> Result<FSerializedAssetBundle>
+{
+    let ZenHeader = Ctx.Lookup(PackageId)?;
+    let LegacyHeader = BuildLegacyHeader(Ctx, ZenHeader)?;
+    SerializeAssetBundle(Ctx, PackageId, ZenHeader, &LegacyHeader)
+}
+
+/*
+================
+BuildLegacyHeader
+================
+*/
+
+pub fn BuildLegacyHeader(Ctx: &FZenPackageContext, ZenHeader: &FZenPackageHeader) -> Result<FLegacyPackageHeader>
+{
+    let mut NameMap = FLegacyNameMap::CreateFromNames(ZenHeader.NameMap.CopyRawNames());
+
+    // Must be recorded before any new names are added for reconstructed imports
+    let NamesReferencedFromExportDataCount = i32::try_from(NameMap.Num())?;
+
+    let ImportTable = BuildImportTable(Ctx, ZenHeader, &mut NameMap)?;
+
+    let bNeedsToRebuildExportsData = !ZenHeader.ExportBundleHeaders.is_empty();
+    let mut Exports = BuildExports(ZenHeader, &ImportTable, &mut NameMap, bNeedsToRebuildExportsData)?;
+
+    let PreloadDependencies = BuildPreloadDependencies(ZenHeader, &mut Exports)?;
+
+    let (DataResourceVersion, DataResources) = BuildDataResources(ZenHeader);
+
+    let DependsMap = vec![Vec::new(); Exports.len()];
+
+    let NameCount = i32::try_from(NameMap.Num())?;
+    let Summary = BuildSummary(ZenHeader, &Exports, NameCount, NamesReferencedFromExportDataCount)?;
+
+    Ok(FLegacyPackageHeader
+    {
+        Summary,
+        NameMap,
+        Imports: ImportTable.Imports,
+        Exports,
+        DependsMap,
+        PreloadDependencies,
+        DataResources,
+        DataResourceVersion,
+    })
+}
+
+/*
+================
+SerializeAssetBundle
+================
+*/
+
+fn SerializeAssetBundle(
+    Ctx: &FZenPackageContext,
+    PackageId: FPackageId,
+    ZenHeader: &FZenPackageHeader,
+    LegacyHeader: &FLegacyPackageHeader
+) -> Result<FSerializedAssetBundle>
+{
+    // .uasset
+    let mut AssetWriter = BinaryWriter::New();
+    LegacyHeader.Write(&mut AssetWriter, Some(ZenHeader.Summary.CookedHeaderSize as usize))?;
+    let Uasset = AssetWriter.IntoBytes();
+
+    // .uexp
+    let RawPackageBytes = Ctx.ReadPackageChunk(PackageId, EIoChunkType::ExportBundleData)?;
+    let bNeedToRebuildExports = !ZenHeader.ExportBundleHeaders.is_empty();
+    let Uexp = if bNeedToRebuildExports
+    {
+        RebuildExports(ZenHeader, &LegacyHeader.Exports, &RawPackageBytes)?
+    }
+    else
+    {
+        RawPackageBytes[ZenHeader.Summary.HeaderSize as usize..].to_vec()
+    };
+
+    // .ubulk, .uptnl, .m.ubulk
+    let Ubulk = Ctx.TryReadPackageChunk(PackageId, EIoChunkType::BulkData)?;
+    let Uptnl = Ctx.TryReadPackageChunk(PackageId, EIoChunkType::OptionalBulkData)?;
+    let Mubulk = Ctx.TryReadPackageChunk(PackageId, EIoChunkType::MemoryMappedBulkData)?;
+
+    Ok(FSerializedAssetBundle { Uasset, Uexp, Ubulk, Uptnl, Mubulk })
+}
+
+fn RebuildExports(
+    ZenHeader: &FZenPackageHeader,
+    Exports: &[FObjectExport],
+    RawPackageBytes: &[u8]
+) -> Result<Vec<u8>>
+{
+    let mut TotalExportSize = 0;
+    for Export in Exports
+    {
+        TotalExportSize += usize::try_from(Export.SerialSize)?;
+    }
+
+    let mut Output = Vec::with_capacity(TotalExportSize + size_of::<u32>()); // Add space for trailing magic
+    Output.resize(TotalExportSize, 0);
+
+    let mut EndOfLastBundle = ZenHeader.Summary.HeaderSize as usize;
+    for Bundle in &ZenHeader.ExportBundleHeaders
+    {
+        let mut SourceOffset = ZenHeader.Summary.HeaderSize as usize + Bundle.SerialOffset as usize;
+
+        let FirstEntryIndex = Bundle.FirstEntryIndex as usize;
+        let LastEntryIndex = FirstEntryIndex + Bundle.EntryCount as usize;
+        for Entry in &ZenHeader.ExportBundleEntries[FirstEntryIndex..LastEntryIndex]
+        {
+            if Entry.CommandType == EExportCommandType::Serialize
+            {
+                let Export = &Exports[Entry.LocalExportIndex as usize];
+                let DestinationStart = usize::try_from(Export.SerialOffset)?;
+                let Size = usize::try_from(Export.SerialSize)?;
+
+                let Source = &RawPackageBytes[SourceOffset..SourceOffset + Size];
+                let Destination = &mut Output[DestinationStart..DestinationStart + Size];
+                Destination.copy_from_slice(Source);
+
+                SourceOffset += Size;
+            }
+        }
+
+        EndOfLastBundle = EndOfLastBundle.max(SourceOffset);
+    }
+
+    if EndOfLastBundle < RawPackageBytes.len()
+    {
+        Output.extend_from_slice(&RawPackageBytes[EndOfLastBundle..]);
+    }
+
+    Output.extend_from_slice(&FLegacyPackageFileSummary::MAGIC.to_le_bytes());
+
+    Ok(Output)
+}
 
 /*
 ================
@@ -77,7 +221,7 @@ fn BuildExports(
     ZenHeader: &FZenPackageHeader,
     ImportTable: &FResolvedImportTable,
     NameMap: &mut FLegacyNameMap,
-    bNeedsToRebuildExportsData: bool,
+    bNeedToRebuildExports: bool,
 ) -> Result<Vec<FObjectExport>>
 {
     let mut Exports = Vec::with_capacity(ZenHeader.ExportMap.len());
@@ -94,7 +238,7 @@ fn BuildExports(
 
         let SerialSize: i64 = ZenExport.CookedSerialSize.try_into()?;
 
-        let SerialOffset: i64 = if !bNeedsToRebuildExportsData
+        let SerialOffset: i64 = if !bNeedToRebuildExports
         {
             ZenExport.CookedSerialOffset.try_into()?
         }
@@ -142,7 +286,7 @@ fn BuildExports(
         })
     }
 
-    if bNeedsToRebuildExportsData
+    if bNeedToRebuildExports
     {
         let mut CurrentOffset = 0;
 
@@ -361,6 +505,59 @@ fn BuildDataResources(ZenHeader: &FZenPackageHeader) -> (Option<EObjectDataResou
         .collect();
 
     (DataResourceVersion, DataResources)
+}
+
+/*
+================
+BuildSummary
+================
+*/
+
+fn BuildSummary(
+    ZenHeader: &FZenPackageHeader,
+    Exports: &[FObjectExport],
+    NameCount: i32,
+    NamesReferencedFromExportDataCount: i32
+) -> Result<FLegacyPackageFileSummary>
+{
+    let mut Summary = FLegacyPackageFileSummary::default();
+
+    Summary.PackageName = ZenHeader.PackageName().into_owned();
+    Summary.PackageFlags = ZenHeader.Summary.PackageFlags;
+    Summary.NamesReferencedFromExportDataCount = NamesReferencedFromExportDataCount;
+
+    let ExportCount = i32::try_from(Exports.len())?;
+    Summary.PackageGenerations = vec![FGenerationInfo { ExportCount, NameCount }];
+
+    Summary.VersioningInfo.PackageFileVersion = ZenHeader.VersioningInfo.PackageFileVersion;
+    Summary.VersioningInfo.LicenseeVersion = ZenHeader.VersioningInfo.LicenseeVersion;
+    Summary.VersioningInfo.CustomVersions = ZenHeader.VersioningInfo.CustomVersions.clone();
+    Summary.VersioningInfo.bIsUnversioned = ZenHeader.bIsUnversioned;
+
+    Summary.BulkDataStartOffset = Exports
+        .iter()
+        .map(|Export| Export.SerialOffset + Export.SerialSize)
+        .max()
+        .unwrap_or(0);
+
+    Summary.PayloadTocOffset = -1;
+
+    Ok(Summary)
+}
+
+/*
+================
+FSerializedAssetBundle
+================
+*/
+
+pub struct FSerializedAssetBundle
+{
+    pub Uasset: Vec<u8>,
+    pub Uexp: Vec<u8>,
+    pub Ubulk: Option<Vec<u8>>,
+    pub Uptnl: Option<Vec<u8>>,
+    pub Mubulk: Option<Vec<u8>>,
 }
 
 /*
