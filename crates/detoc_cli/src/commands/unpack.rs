@@ -1,9 +1,11 @@
 use std::fs;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{bail, Result, ensure, Context};
 use clap::{Args, ValueEnum};
 use clap::builder::{PossibleValuesParser, TypedValueParser};
+use rayon::prelude::*;
 use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
 use detoc::container::FIoStoreEnvironment;
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
@@ -95,62 +97,99 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         return Ok(());
     }
 
-    let mut PackageCount = 0;
+    let SuccessCount = AtomicUsize::new(0);
+    let bParallel = !Args.bNoParallel;
 
     match Args.Format
     {
         UnpackFormat::Zen =>
         {
-            for Target in &Targets
-            {
-                let PackageId = Target.PackageId;
-                let ChunkId = FIoChunkId::FromPackageId(PackageId, 0, EIoChunkType::ExportBundleData);
-
-                let Bytes = Env.ReadChunk(ChunkId)?;
-
-                if !Args.bDryRun
+            ParallelForEach(bParallel, &Targets, |Target| {
+                match UnpackZenTarget(Args, &Env, Target)
                 {
-                    let OutPath = Args.Output.join(&Target.RelPath);
-                    if let Some(Parent) = OutPath.parent()
-                    {
-                        fs::create_dir_all(Parent)?;
-                    }
-
-                    fs::write(&OutPath, Bytes)?;
+                    Ok(()) => { SuccessCount.fetch_add(1, Ordering::Relaxed); }
+                    Err(Error) => eprintln!("ERROR {}: {:#}", Target.RelPath.display(), Error),
                 }
-
-                PackageCount += 1;
-            }
+            });
         }
         UnpackFormat::Legacy =>
         {
             let Version = Args.Version.context("--version is required for legacy extraction")?;
             let TargetIds: Vec<FPackageId> = Targets.iter().map(|Target| Target.PackageId).collect();
 
-            let Ctx = FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds)?;
-
-            for Target in &Targets
+            let Ctx = if bParallel
             {
-                let LegacyBundle = ConvertPackageToLegacy(&Ctx, Target.PackageId)?;
-
-                if !Args.bDryRun
-                {
-                    let OutPath = Args.Output.join(&Target.RelPath);
-                    WriteAssetBundle(&OutPath, &LegacyBundle)?;
-                }
-
-                PackageCount += 1;
+                FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds)?
             }
+            else
+            {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(1)
+                    .build()?
+                    .install(|| FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds))?
+            };
+
+            ParallelForEach(bParallel, &Targets, |Target| {
+                match UnpackLegacyTarget(Args, &Ctx, Target)
+                {
+                    Ok(()) => { SuccessCount.fetch_add(1, Ordering::Relaxed); }
+                    Err(Error) => eprintln!("ERROR {}: {:#}", Target.RelPath.display(), Error),
+                }
+            });
         }
     }
 
+    let SuccessCount = SuccessCount.load(Ordering::Relaxed);
+    let FailureCount = Targets.len() - SuccessCount;
+
     if Args.bDryRun
     {
-        println!("Would unpack {} package(s) to {}", PackageCount, Args.Output.display());
+        println!(
+            "Would have unpacked {} package(s) to {} ({} failed)",
+            SuccessCount, Args.Output.display(), FailureCount
+        );
     }
     else
     {
-        println!("Unpacked {} package(s) to {}", PackageCount, Args.Output.display());
+        println!(
+            "Unpacked {} package(s) to {} ({} failed)",
+            SuccessCount, Args.Output.display(), FailureCount
+        );
+    }
+
+    Ok(())
+}
+
+fn UnpackZenTarget(Args: &UnpackArgs, Env: &FIoStoreEnvironment, Target: &UnpackTarget) -> Result<()>
+{
+    let ChunkId = FIoChunkId::FromPackageId(Target.PackageId, 0, EIoChunkType::ExportBundleData);
+    let Bytes = Env.ReadChunk(ChunkId)?;
+
+    if !Args.bDryRun
+    {
+        let OutPath = Args.Output.join(&Target.RelPath);
+
+        if let Some(Parent) = OutPath.parent()
+        {
+            fs::create_dir_all(Parent)
+                .with_context(|| format!("Failed to create directory {}", Parent.display()))?;
+        }
+
+        fs::write(&OutPath, Bytes)
+            .with_context(|| format!("Failed to write '{}'", OutPath.display()))?;
+    }
+
+    Ok(())
+}
+
+fn UnpackLegacyTarget(Args: &UnpackArgs, Ctx: &FZenPackageContext, Target: &UnpackTarget) -> Result<()>
+{
+    let LegacyBundle = ConvertPackageToLegacy(Ctx, Target.PackageId)?;
+
+    if !Args.bDryRun
+    {
+        let OutPath = Args.Output.join(&Target.RelPath);
+        WriteAssetBundle(&OutPath, &LegacyBundle)?;
     }
 
     Ok(())
@@ -160,30 +199,36 @@ fn WriteAssetBundle(UassetPath: &Path, Bundle: &FSerializedAssetBundle) -> Resul
 {
     if let Some(Parent) = UassetPath.parent()
     {
-        fs::create_dir_all(Parent).with_context(|| format!("Failed to create directory {}", Parent.display()))?;
+        fs::create_dir_all(Parent)
+            .with_context(|| format!("Failed to create directory {}", Parent.display()))?;
     }
 
-    fs::write(UassetPath, &Bundle.Uasset).with_context(|| format!("Failed to write '{}'", UassetPath.display()))?;
+    fs::write(UassetPath, &Bundle.Uasset)
+        .with_context(|| format!("Failed to write '{}'", UassetPath.display()))?;
 
     let UexpPath = UassetPath.with_extension("uexp");
-    fs::write(&UexpPath, &Bundle.Uexp).with_context(|| format!("Failed to write '{}'", UexpPath.display()))?;
+    fs::write(&UexpPath, &Bundle.Uexp)
+        .with_context(|| format!("Failed to write '{}'", UexpPath.display()))?;
 
     if let Some(Ubulk) = &Bundle.Ubulk
     {
         let UbulkPath = UassetPath.with_extension("ubulk");
-        fs::write(&UbulkPath, Ubulk).with_context(|| format!("Failed to write '{}'", UbulkPath.display()))?;
+        fs::write(&UbulkPath, Ubulk)
+            .with_context(|| format!("Failed to write '{}'", UbulkPath.display()))?;
     }
 
     if let Some(Uptnl) = &Bundle.Uptnl
     {
         let UptnlPath = UassetPath.with_extension("uptnl");
-        fs::write(&UptnlPath, Uptnl).with_context(|| format!("Failed to write '{}'", UptnlPath.display()))?;
+        fs::write(&UptnlPath, Uptnl)
+            .with_context(|| format!("Failed to write '{}'", UptnlPath.display()))?;
     }
 
     if let Some(Mubulk) = &Bundle.Mubulk
     {
         let MubulkPath = UassetPath.with_extension("m.ubulk");
-        fs::write(&MubulkPath, Mubulk).with_context(|| format!("Failed to write '{}'", MubulkPath.display()))?;
+        fs::write(&MubulkPath, Mubulk)
+            .with_context(|| format!("Failed to write '{}'", MubulkPath.display()))?;
     }
 
     Ok(())
@@ -280,6 +325,21 @@ fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<Un
     }
 
     Ok(Targets)
+}
+
+fn ParallelForEach<F, T>(bParallel: bool, Targets: &[T], Work: F)
+where
+    F: Fn(&T) + Sync + Send,
+    T: Sync,
+{
+    if bParallel
+    {
+        Targets.par_iter().for_each(Work);
+    }
+    else
+    {
+        Targets.iter().for_each(Work);
+    }
 }
 
 /*
