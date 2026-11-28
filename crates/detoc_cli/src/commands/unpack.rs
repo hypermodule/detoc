@@ -1,11 +1,12 @@
 use std::fs;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use anyhow::{bail, Result, ensure};
+use anyhow::{bail, Result, ensure, Context};
 use clap::{Args, ValueEnum};
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
 use detoc::container::FIoStoreEnvironment;
+use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
 use detoc::io::AesKey;
 
 const ENGINE_VERSIONS: [&str; 8] = ["UE5_0", "UE5_1", "UE5_2", "UE5_3", "UE5_4", "UE5_5", "UE5_6", "UE5_7"];
@@ -83,12 +84,12 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         return Ok(());
     }
 
+    let mut UnpackCount = 0;
+
     match Args.Format
     {
         UnpackFormat::Zen =>
         {
-            let mut UnpackCount = 0;
-
             for Target in Targets
             {
                 let PackageId = Target.PackageId;
@@ -105,13 +106,52 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
                 fs::write(&OutPath, Bytes)?;
                 UnpackCount += 1;
             }
-
-            println!("Unpacked {} files to {}", UnpackCount, Args.Output.display());
         }
         UnpackFormat::Legacy =>
         {
-            // TODO
+            let Version = Args.Version.context("--version is required for legacy extraction")?;
+            let TargetIds: Vec<FPackageId> = Targets.iter().map(|Target| Target.PackageId).collect();
+
+            let Ctx = FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds)?;
+
+            for Target in &Targets
+            {
+                let LegacyBundle = ConvertPackageToLegacy(&Ctx, Target.PackageId)?;
+                let OutPath = Args.Output.join(&Target.RelPath);
+                WriteAssetBundle(&OutPath, &LegacyBundle)?;
+                UnpackCount += 1;
+            }
         }
+    }
+
+    println!("Unpacked {} asset(s) to {}", UnpackCount, Args.Output.display());
+
+    Ok(())
+}
+
+fn WriteAssetBundle(UassetPath: &Path, Bundle: &FSerializedAssetBundle) -> Result<()>
+{
+    if let Some(Parent) = UassetPath.parent()
+    {
+        fs::create_dir_all(Parent)?;
+    }
+
+    fs::write(UassetPath, &Bundle.Uasset)?;
+    fs::write(UassetPath.with_extension("uexp"), &Bundle.Uexp)?;
+
+    if let Some(Ubulk) = &Bundle.Ubulk
+    {
+        fs::write(UassetPath.with_extension("ubulk"), Ubulk)?;
+    }
+
+    if let Some(Uptnl) = &Bundle.Uptnl
+    {
+        fs::write(UassetPath.with_extension("uptnl"), Uptnl)?;
+    }
+
+    if let Some(Mubulk) = &Bundle.Mubulk
+    {
+        fs::write(UassetPath.with_extension("m.ubulk"), Mubulk)?;
     }
 
     Ok(())
