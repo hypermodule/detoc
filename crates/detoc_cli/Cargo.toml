@@ -15,3 +15,6 @@ anyhow.workspace = true
 hex.workspace = true
 rayon.workspace = true
 indicatif.workspace = true
+
+[dev-dependencies]
+rstest = "0.28.0"
