@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use crate::io::{AesKey, BinaryReader, FileReader};
 use crate::toc::{FIoStoreTocResource, TocEntryIndex};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
-use crate::common::{EIoChunkType, EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
+use crate::common::{EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
 use crate::common::{FIoChunkHash, FIoChunkId, FPackageId};
 use crate::zen::FScriptObjectStore;
 
@@ -80,7 +80,7 @@ pub fn ReadChunk(&self, ChunkId: FIoChunkId) -> Result<Vec<u8>>
 
 pub fn ReadScriptObjects(&self) -> Result<FScriptObjectStore>
 {
-    let ChunkId = FIoChunkId::New(0, 0, EIoChunkType::ScriptObjects);
+    let ChunkId = FIoChunkId::SCRIPT_OBJECTS;
     let Bytes = self.ReadChunk(ChunkId).context("Failed to read ScriptObjects chunk")?;
     let mut Reader = BinaryReader::New(&Bytes);
     FScriptObjectStore::Read(&mut Reader).context("Failed to parse ScriptObjects")

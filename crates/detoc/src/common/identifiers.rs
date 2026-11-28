@@ -233,12 +233,21 @@ pub struct FIoChunkId
 impl FIoChunkId
 {
 
-pub fn New(ChunkId: u64, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
+pub const SCRIPT_OBJECTS: Self = Self::New(0, 0, EIoChunkType::ScriptObjects);
+
+pub const fn New(ChunkId: u64, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
 {
-    let mut Id = [0u8; 12];
-    Id[0..8].copy_from_slice(&u64::to_le_bytes(ChunkId));
-    Id[8..10].copy_from_slice(&u16::to_le_bytes(ChunkIndex));
-    Id[11] = ChunkType as u8;
+    let IdBytes = ChunkId.to_le_bytes();
+    let IndexBytes = ChunkIndex.to_le_bytes();
+
+    let Id =
+        [
+            IdBytes[0], IdBytes[1], IdBytes[2], IdBytes[3], IdBytes[4], IdBytes[5], IdBytes[6], IdBytes[7],
+            IndexBytes[0], IndexBytes[1],
+            0,
+            ChunkType as u8,
+        ];
+
     Self { Id }
 }
 

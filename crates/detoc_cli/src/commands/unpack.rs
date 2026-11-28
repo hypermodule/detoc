@@ -60,8 +60,7 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
 
     if Args.Format == UnpackFormat::Legacy && !Args.Input.is_dir()
     {
-        let Hint = "Pass the path of the Paks directory containing .utoc files (including global.utoc).";
-        bail!("Legacy extraction requires a directory containing .utoc files. {}", Hint);
+        bail!("For legacy extraction, pass the path of Paks directory containing .utoc files (including global.utoc).");
     }
 
     let Env = FIoStoreEnvironment::Open(&Args.Input, AesKeys)?;
@@ -69,11 +68,23 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
 
     if Args.Format == UnpackFormat::Legacy
     {
-        let ScriptObjectsChunkId = FIoChunkId::New(0, 0, EIoChunkType::ScriptObjects);
-
-        if !Env.HasChunk(ScriptObjectsChunkId)
+        if !Env.HasChunk(FIoChunkId::SCRIPT_OBJECTS)
         {
             bail!("No global.utoc with a ScriptObjects chunk found in '{}'", Args.Input.display());
+        }
+    }
+
+    if Args.bScriptObjects
+    {
+        let ScriptObjectsBytes = Env.ReadChunk(FIoChunkId::SCRIPT_OBJECTS)
+            .context("Failed to read ScriptObjects chunk")?;
+
+        if !Args.bDryRun
+        {
+            fs::create_dir_all(&Args.Output)?;
+            let ScriptObjectsPath = Args.Output.join("scriptobjects.bin");
+            fs::write(&ScriptObjectsPath, ScriptObjectsBytes)
+                .with_context(|| format!("Failed to write '{}'", ScriptObjectsPath.display()))?;
         }
     }
 
@@ -84,7 +95,7 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         return Ok(());
     }
 
-    let mut UnpackCount = 0;
+    let mut PackageCount = 0;
 
     match Args.Format
     {
@@ -97,14 +108,18 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
 
                 let Bytes = Env.ReadChunk(ChunkId)?;
 
-                let OutPath = Args.Output.join(&Target.RelPath);
-                if let Some(Parent) = OutPath.parent()
+                if !Args.bDryRun
                 {
-                    fs::create_dir_all(Parent)?;
+                    let OutPath = Args.Output.join(&Target.RelPath);
+                    if let Some(Parent) = OutPath.parent()
+                    {
+                        fs::create_dir_all(Parent)?;
+                    }
+
+                    fs::write(&OutPath, Bytes)?;
                 }
 
-                fs::write(&OutPath, Bytes)?;
-                UnpackCount += 1;
+                PackageCount += 1;
             }
         }
         UnpackFormat::Legacy =>
@@ -117,14 +132,26 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
             for Target in &Targets
             {
                 let LegacyBundle = ConvertPackageToLegacy(&Ctx, Target.PackageId)?;
-                let OutPath = Args.Output.join(&Target.RelPath);
-                WriteAssetBundle(&OutPath, &LegacyBundle)?;
-                UnpackCount += 1;
+
+                if !Args.bDryRun
+                {
+                    let OutPath = Args.Output.join(&Target.RelPath);
+                    WriteAssetBundle(&OutPath, &LegacyBundle)?;
+                }
+
+                PackageCount += 1;
             }
         }
     }
 
-    println!("Unpacked {} asset(s) to {}", UnpackCount, Args.Output.display());
+    if Args.bDryRun
+    {
+        println!("Would unpack {} package(s) to {}", PackageCount, Args.Output.display());
+    }
+    else
+    {
+        println!("Unpacked {} package(s) to {}", PackageCount, Args.Output.display());
+    }
 
     Ok(())
 }
