@@ -53,29 +53,28 @@ fn main() -> Result<()>
         AesKeys.insert(FGuid::default(), Key);
     }
 
-    let Stdout = io::stdout();
-    let mut Out = BufWriter::new(Stdout.lock());
-
     match Args.Command
     {
         Command::Info(InfoArgs) =>
         {
             let bIsDirectory = InfoArgs.Path.is_dir();
             let Env = FIoStoreEnvironment::Open(&InfoArgs.Path, &AesKeys)?;
+            let mut Out = BufWriter::new(io::stdout().lock());
             commands::info::Run(&Env, bIsDirectory, &mut Out)?;
+            Out.flush()?;
         }
         Command::List(ListArgs) =>
         {
             let Env = FIoStoreEnvironment::Open(&ListArgs.Utoc, &AesKeys)?;
+            let mut Out = BufWriter::new(io::stdout().lock());
             commands::list::Run(&Env, &ListArgs, &mut Out)?;
+            Out.flush()?;
         }
         Command::Unpack(UnpackArgs) =>
         {
             commands::unpack::Run(&UnpackArgs, &AesKeys)?;
         }
     }
-
-    Out.flush()?;
 
     Ok(())
 }

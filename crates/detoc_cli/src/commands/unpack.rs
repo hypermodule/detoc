@@ -1,22 +1,14 @@
 use std::fs;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use anyhow::{bail, Result, ensure};
 use clap::{Args, ValueEnum};
 use clap::builder::{PossibleValuesParser, TypedValueParser};
-use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId};
+use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
 use detoc::container::FIoStoreEnvironment;
 use detoc::io::AesKey;
 
 const ENGINE_VERSIONS: [&str; 8] = ["UE5_0", "UE5_1", "UE5_2", "UE5_3", "UE5_4", "UE5_5", "UE5_6", "UE5_7"];
-
-// TODO: We should also support extracting a single chunk
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum UnpackFormat
-{
-    Legacy,
-    Zen,
-}
 
 #[derive(Debug, Args)]
 pub struct UnpackArgs
@@ -45,13 +37,13 @@ pub struct UnpackArgs
     #[arg(short = 'f', long = "filter", value_name = "SUBSTRING")]
     pub Filters: Vec<String>,
 
-    /// Run full unpack logic but without writing anything to disk (useful for testing)
+    /// Run full unpack logic but without writing anything to disk (useful for debugging detoc)
     #[arg(long = "dry-run")]
     pub bDryRun: bool,
 
-    /// Allow parallel unpacking
-    #[arg(long = "parallel", default_value_t = true)]
-    pub bParallel: bool,
+    /// Disable parallel unpacking (useful for debugging detoc)
+    #[arg(long = "no-parallel")]
+    pub bNoParallel: bool,
 
     /// Also extract ScriptObjects to <output>/scriptobjects.bin
     #[arg(long = "script-objects")]
@@ -65,8 +57,31 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         bail!("Cannot extract from '{}': No such file or directory", Args.Input.display());
     }
 
+    if Args.Format == UnpackFormat::Legacy && !Args.Input.is_dir()
+    {
+        let Hint = "Pass the path of the Paks directory containing .utoc files (including global.utoc).";
+        bail!("Legacy extraction requires a directory containing .utoc files. {}", Hint);
+    }
+
     let Env = FIoStoreEnvironment::Open(&Args.Input, AesKeys)?;
     ensure!(!Env.Containers.is_empty(), "No .utoc containers found in '{}'", Args.Input.display());
+
+    if Args.Format == UnpackFormat::Legacy
+    {
+        let ScriptObjectsChunkId = FIoChunkId::New(0, 0, EIoChunkType::ScriptObjects);
+
+        if !Env.HasChunk(ScriptObjectsChunkId)
+        {
+            bail!("No global.utoc with a ScriptObjects chunk found in '{}'", Args.Input.display());
+        }
+    }
+
+    let Targets = GatherTargets(&Env, &Args.Filters)?;
+    if Targets.is_empty()
+    {
+        println!("No matching packages found");
+        return Ok(());
+    }
 
     match Args.Format
     {
@@ -74,19 +89,14 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         {
             let mut UnpackCount = 0;
 
-            for Package in Env.Packages()
+            for Target in Targets
             {
-                let ChunkId = FIoChunkId::FromPackageId(Package.Id, 0, EIoChunkType::ExportBundleData);
-
-                let RelPath = match Env.ChunkPath(ChunkId)
-                {
-                    Some(RawPath) => NormalizeChunkPath(&RawPath)?,
-                    None => PathBuf::from(format!("_unnamed/{:016X}.uasset", Package.Id.Raw())),
-                };
+                let PackageId = Target.PackageId;
+                let ChunkId = FIoChunkId::FromPackageId(PackageId, 0, EIoChunkType::ExportBundleData);
 
                 let Bytes = Env.ReadChunk(ChunkId)?;
 
-                let OutPath = Args.Output.join(&RelPath);
+                let OutPath = Args.Output.join(&Target.RelPath);
                 if let Some(Parent) = OutPath.parent()
                 {
                     fs::create_dir_all(Parent)?;
@@ -100,18 +110,6 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         }
         UnpackFormat::Legacy =>
         {
-            if !Args.Input.is_dir()
-            {
-                let Hint = "Pass the path of the Paks directory containing .utoc files (including global.utoc).";
-                bail!("Legacy extraction requires a directory containing .utoc files. {}", Hint);
-            }
-
-            let ScriptObjectsChunkId = FIoChunkId::New(0, 0, EIoChunkType::ScriptObjects);
-            if !Env.HasChunk(ScriptObjectsChunkId)
-            {
-                bail!("No global.utoc found in '{}'", Args.Input.display());
-            }
-
             // TODO
         }
     }
@@ -168,6 +166,75 @@ fn NormalizeChunkPath(RawPath: &str) -> Result<PathBuf>
     ensure!(!Out.as_os_str().is_empty(), "Chunk path {:?} normalized to an empty path", RawPath);
 
     Ok(Out)
+}
+
+fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<UnpackTarget>>
+{
+    let mut Targets: Vec<UnpackTarget> = Vec::new();
+
+    let LoweredFilters: Vec<String> = Filters
+        .iter()
+        .map(|Filter| Filter.replace('\\', "/").to_ascii_lowercase())
+        .collect();
+
+    let mut Seen: HashSet<FPackageId> = HashSet::new();
+    for Package in Env.Packages()
+    {
+        let RedirectedId = Env.ResolvePackageRedirect(Package.Id);
+
+        // Redirect can yield a package we've already seen
+        if !Seen.insert(RedirectedId)
+        {
+            continue;
+        }
+
+        let ChunkPath = Env.ChunkPath(FIoChunkId::FromPackageId(RedirectedId, 0, EIoChunkType::ExportBundleData))
+            .or_else(|| Env.ChunkPath(FIoChunkId::FromPackageId(Package.Id, 0, EIoChunkType::ExportBundleData)))
+            .unwrap_or_else(|| format!("_unnamed/{:016X}.uasset", RedirectedId.Raw()));
+
+        let RelPath = NormalizeChunkPath(&ChunkPath)?;
+
+        if !LoweredFilters.is_empty()
+        {
+            let FilterPath = RelPath.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+
+            if !LoweredFilters.iter().any(|Pattern| FilterPath.contains(Pattern.as_str()))
+            {
+                continue;
+            }
+        }
+
+        Targets.push(UnpackTarget { PackageId: RedirectedId, RelPath });
+    }
+
+    Ok(Targets)
+}
+
+/*
+================
+UnpackFormat
+================
+*/
+
+// TODO: We should also support extracting a single chunk
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum UnpackFormat
+{
+    Legacy,
+    Zen,
+}
+
+/*
+================
+UnpackTarget
+================
+*/
+
+#[derive(Debug)]
+struct UnpackTarget
+{
+    PackageId: FPackageId,
+    RelPath: PathBuf,
 }
 
 /*
