@@ -10,6 +10,7 @@ use detoc::io::AesKey;
 
 const ENGINE_VERSIONS: [&str; 8] = ["UE5_0", "UE5_1", "UE5_2", "UE5_3", "UE5_4", "UE5_5", "UE5_6", "UE5_7"];
 
+// TODO: We should also support extracting a single chunk
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum UnpackFormat
 {
@@ -59,20 +60,13 @@ pub struct UnpackArgs
 
 pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
 {
-    ValidateInputPath(Args)?;
+    if !Args.Input.exists()
+    {
+        bail!("Cannot extract from '{}': No such file or directory", Args.Input.display());
+    }
 
     let Env = FIoStoreEnvironment::Open(&Args.Input, AesKeys)?;
     ensure!(!Env.Containers.is_empty(), "No .utoc containers found in '{}'", Args.Input.display());
-
-    if Args.Format == UnpackFormat::Legacy
-    {
-        let ScriptObjectsChunkId = FIoChunkId::New(0, 0, EIoChunkType::ScriptObjects);
-
-        if !Env.HasChunk(ScriptObjectsChunkId)
-        {
-            bail!("No global.utoc found in '{}'", Args.Input.display());
-        }
-    }
 
     match Args.Format
     {
@@ -106,25 +100,20 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         }
         UnpackFormat::Legacy =>
         {
-            todo!()
+            if !Args.Input.is_dir()
+            {
+                let Hint = "Pass the path of the Paks directory containing .utoc files (including global.utoc).";
+                bail!("Legacy extraction requires a directory containing .utoc files. {}", Hint);
+            }
+
+            let ScriptObjectsChunkId = FIoChunkId::New(0, 0, EIoChunkType::ScriptObjects);
+            if !Env.HasChunk(ScriptObjectsChunkId)
+            {
+                bail!("No global.utoc found in '{}'", Args.Input.display());
+            }
+
+            // TODO
         }
-    }
-
-    Ok(())
-}
-
-// TODO: Should we try to handle TOCTOU races?
-fn ValidateInputPath(Args: &UnpackArgs) -> Result<()>
-{
-    if !Args.Input.exists()
-    {
-        bail!("Cannot extract from '{}': No such file or directory", Args.Input.display());
-    }
-
-    if Args.Format == UnpackFormat::Legacy && !Args.Input.is_dir()
-    {
-        let Hint = "Pass the Paks directory containing .utoc files (including global.utoc)";
-        bail!("Legacy extraction requires a directory containing .utoc files. {}", Hint);
     }
 
     Ok(())
