@@ -90,7 +90,7 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
     {
         UnpackFormat::Zen =>
         {
-            for Target in Targets
+            for Target in &Targets
             {
                 let PackageId = Target.PackageId;
                 let ChunkId = FIoChunkId::FromPackageId(PackageId, 0, EIoChunkType::ExportBundleData);
@@ -133,25 +133,30 @@ fn WriteAssetBundle(UassetPath: &Path, Bundle: &FSerializedAssetBundle) -> Resul
 {
     if let Some(Parent) = UassetPath.parent()
     {
-        fs::create_dir_all(Parent)?;
+        fs::create_dir_all(Parent).with_context(|| format!("Failed to create directory {}", Parent.display()))?;
     }
 
-    fs::write(UassetPath, &Bundle.Uasset)?;
-    fs::write(UassetPath.with_extension("uexp"), &Bundle.Uexp)?;
+    fs::write(UassetPath, &Bundle.Uasset).with_context(|| format!("Failed to write '{}'", UassetPath.display()))?;
+
+    let UexpPath = UassetPath.with_extension("uexp");
+    fs::write(&UexpPath, &Bundle.Uexp).with_context(|| format!("Failed to write '{}'", UexpPath.display()))?;
 
     if let Some(Ubulk) = &Bundle.Ubulk
     {
-        fs::write(UassetPath.with_extension("ubulk"), Ubulk)?;
+        let UbulkPath = UassetPath.with_extension("ubulk");
+        fs::write(&UbulkPath, Ubulk).with_context(|| format!("Failed to write '{}'", UbulkPath.display()))?;
     }
 
     if let Some(Uptnl) = &Bundle.Uptnl
     {
-        fs::write(UassetPath.with_extension("uptnl"), Uptnl)?;
+        let UptnlPath = UassetPath.with_extension("uptnl");
+        fs::write(&UptnlPath, Uptnl).with_context(|| format!("Failed to write '{}'", UptnlPath.display()))?;
     }
 
     if let Some(Mubulk) = &Bundle.Mubulk
     {
-        fs::write(UassetPath.with_extension("m.ubulk"), Mubulk)?;
+        let MubulkPath = UassetPath.with_extension("m.ubulk");
+        fs::write(&MubulkPath, Mubulk).with_context(|| format!("Failed to write '{}'", MubulkPath.display()))?;
     }
 
     Ok(())
