@@ -1,4 +1,5 @@
 mod zen_context;
-pub mod zen_to_legacy;
+mod zen_to_legacy;
 
 pub use zen_context::*;
+pub use zen_to_legacy::*;

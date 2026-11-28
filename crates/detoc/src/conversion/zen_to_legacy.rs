@@ -28,7 +28,7 @@ BuildLegacyHeader
 ================
 */
 
-pub fn BuildLegacyHeader(Ctx: &FZenPackageContext, ZenHeader: &FZenPackageHeader) -> Result<FLegacyPackageHeader>
+fn BuildLegacyHeader(Ctx: &FZenPackageContext, ZenHeader: &FZenPackageHeader) -> Result<FLegacyPackageHeader>
 {
     let mut NameMap = FLegacyNameMap::CreateFromNames(ZenHeader.NameMap.CopyRawNames());
 
@@ -657,11 +657,11 @@ FTempImport
 ================
 */
 
-pub const CORE_OBJECT_PACKAGE_NAME: &str = "/Script/CoreUObject";
-pub const PACKAGE_CLASS_NAME: &str = "Package";
-pub const CLASS_CLASS_NAME: &str = "Class";
-pub const OBJECT_CLASS_NAME: &str = "Object";
-pub const PRESTREAM_PACKAGE_CLASS_NAME: &str = "PrestreamPackage";
+const CORE_OBJECT_PACKAGE_NAME: &str = "/Script/CoreUObject";
+const PACKAGE_CLASS_NAME: &str = "Package";
+const CLASS_CLASS_NAME: &str = "Class";
+const OBJECT_CLASS_NAME: &str = "Object";
+const PRESTREAM_PACKAGE_CLASS_NAME: &str = "PrestreamPackage";
 
 type TempIndex = usize;
 
