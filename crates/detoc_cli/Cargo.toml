@@ -13,3 +13,5 @@ detoc.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 hex.workspace = true
+rayon.workspace = true
+indicatif.workspace = true

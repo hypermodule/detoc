@@ -31,6 +31,10 @@ pub enum Command
     /// List chunks in .utoc or directory
     #[command(name = "list")]
     List(commands::list::ListArgs),
+
+    /// Extract assets from directory of .utoc files
+    #[command(name = "unpack")]
+    Unpack(commands::unpack::UnpackArgs),
 }
 
 fn ParseAesKey(Value: &str) -> Result<AesKey>
@@ -64,6 +68,10 @@ fn main() -> Result<()>
         {
             let Env = FIoStoreEnvironment::Open(&ListArgs.Utoc, &AesKeys)?;
             commands::list::Run(&Env, &ListArgs, &mut Out)?;
+        }
+        Command::Unpack(UnpackArgs) =>
+        {
+            commands::unpack::Run(&UnpackArgs, &AesKeys)?;
         }
     }
 
