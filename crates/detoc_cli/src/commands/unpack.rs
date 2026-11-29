@@ -2,10 +2,12 @@ use std::fs;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 use anyhow::{bail, Result, ensure, Context};
 use clap::{Args, ValueEnum};
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use rayon::prelude::*;
+use indicatif::{ProgressBar, ProgressStyle};
 use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
 use detoc::container::FIoStoreEnvironment;
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
@@ -65,7 +67,11 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         bail!("For legacy extraction, pass the path of Paks directory containing .utoc files (including global.utoc).");
     }
 
-    let Env = FIoStoreEnvironment::Open(&Args.Input, AesKeys)?;
+    let Spinner = MakeSpinner("Opening containers...");
+    let EnvResult = FIoStoreEnvironment::Open(&Args.Input, AesKeys);
+    Spinner.finish_and_clear();
+
+    let Env = EnvResult?;
     ensure!(!Env.Containers.is_empty(), "No .utoc containers found in '{}'", Args.Input.display());
 
     if Args.Format == UnpackFormat::Legacy
@@ -83,7 +89,9 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
 
         if !Args.bDryRun
         {
-            fs::create_dir_all(&Args.Output)?;
+            fs::create_dir_all(&Args.Output)
+                .with_context(|| format!("Failed to create directory {}", &Args.Output.display()))?;
+
             let ScriptObjectsPath = Args.Output.join("scriptobjects.bin");
             fs::write(&ScriptObjectsPath, ScriptObjectsBytes)
                 .with_context(|| format!("Failed to write '{}'", ScriptObjectsPath.display()))?;
@@ -93,7 +101,7 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
     let Targets = GatherTargets(&Env, &Args.Filters)?;
     if Targets.is_empty()
     {
-        println!("No matching packages found");
+        eprintln!("No matching packages found");
         return Ok(());
     }
 
@@ -104,38 +112,56 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
     {
         UnpackFormat::Zen =>
         {
+            let Progress = MakeProgressBar(Targets.len());
+
             ParallelForEach(bParallel, &Targets, |Target| {
                 match UnpackZenTarget(Args, &Env, Target)
                 {
                     Ok(()) => { SuccessCount.fetch_add(1, Ordering::Relaxed); }
-                    Err(Error) => eprintln!("ERROR {}: {:#}", Target.RelPath.display(), Error),
-                }
+                    Err(Error) => Progress.println(format!("ERROR {}: {:#}", Target.RelPath.display(), Error)),
+                };
+
+                Progress.inc(1);
             });
+
+            Progress.finish_and_clear();
         }
         UnpackFormat::Legacy =>
         {
             let Version = Args.Version.context("--version is required for legacy extraction")?;
             let TargetIds: Vec<FPackageId> = Targets.iter().map(|Target| Target.PackageId).collect();
 
-            let Ctx = if bParallel
+            let Spinner = MakeSpinner("Reading package headers...");
+
+            let CtxResult = if bParallel
             {
-                FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds)?
+                FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds)
             }
             else
             {
                 rayon::ThreadPoolBuilder::new()
                     .num_threads(1)
                     .build()?
-                    .install(|| FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds))?
+                    .install(|| FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds))
             };
+
+            Spinner.finish_and_clear();
+
+            let Ctx = CtxResult?;
+
+            let Progress = MakeProgressBar(Targets.len());
 
             ParallelForEach(bParallel, &Targets, |Target| {
                 match UnpackLegacyTarget(Args, &Ctx, Target)
                 {
                     Ok(()) => { SuccessCount.fetch_add(1, Ordering::Relaxed); }
-                    Err(Error) => eprintln!("ERROR {}: {:#}", Target.RelPath.display(), Error),
-                }
+                    Err(Error) => Progress.println(format!("ERROR {}: {:#}", Target.RelPath.display(), Error)),
+                };
+
+                Progress.inc(1);
             });
+
+            Progress.finish_and_clear();
         }
     }
 
@@ -144,17 +170,16 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
 
     if Args.bDryRun
     {
-        println!(
-            "Would have unpacked {} package(s) to {} ({} failed)",
-            SuccessCount, Args.Output.display(), FailureCount
-        );
+        eprintln!("Dry run: {} packages succeeded ({} failed)", SuccessCount, FailureCount);
     }
     else
     {
-        println!(
-            "Unpacked {} package(s) to {} ({} failed)",
-            SuccessCount, Args.Output.display(), FailureCount
-        );
+        eprintln!("Unpacked {} packages ({} failed) to {:?}", SuccessCount, FailureCount, Args.Output);
+    }
+
+    if FailureCount > 0
+    {
+        bail!("{} package(s) failed to unpack", FailureCount);
     }
 
     Ok(())
@@ -340,6 +365,30 @@ where
     {
         Targets.iter().for_each(Work);
     }
+}
+
+/*
+================
+Progress bar
+================
+*/
+
+fn MakeSpinner(Message: &str) -> ProgressBar
+{
+    let Spinner = ProgressBar::new_spinner();
+    Spinner.set_style(ProgressStyle::with_template("{spinner:.cyan} {msg}").unwrap());
+    Spinner.set_message(Message.to_string());
+    Spinner.enable_steady_tick(Duration::from_millis(80));
+    Spinner
+}
+
+fn MakeProgressBar(Total: usize) -> ProgressBar
+{
+    const Template: &str = "{spinner:.green} [{elapsed_precise}] [{wide_bar:.cyan/blue}] {pos}/{len} ({eta})";
+
+    let Bar = ProgressBar::new(Total as u64);
+    Bar.set_style(ProgressStyle::with_template(Template).unwrap().progress_chars("#>-"));
+    Bar
 }
 
 /*

@@ -1094,7 +1094,7 @@ fn TestDebug() -> Result<()>
 
     let mut NameMap = FLegacyNameMap::default();
 
-    let Bla = BuildImportTable(&Ctx, ZenHeader, &mut NameMap);
+    let _Bla = BuildImportTable(&Ctx, ZenHeader, &mut NameMap);
 
     /*
     let PackageId = FPackageId::FromRaw(5839142874408644308);
