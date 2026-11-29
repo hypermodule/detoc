@@ -15,7 +15,7 @@ detoc = { path = "crates/detoc" }
 clap = { version = "4.5", features = ["derive"] }
 anyhow = "1.0"
 flate2 = { version = "1.1.5" }
-oozextract = { version = "0.5.5", features = ["x86_sse"] }
+oozextract = { version = "0.5.7", features = ["x86_sse"] }
 zstd = "0.14.3"
 lz4_flex = "0.14.0"
 aes = "0.9.3"
