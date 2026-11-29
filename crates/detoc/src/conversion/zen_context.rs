@@ -5,7 +5,7 @@ use rayon::iter::{ParallelIterator, IntoParallelRefIterator};
 use crate::io::BinaryReader;
 use crate::container::FIoStoreEnvironment;
 use crate::common::{EIoChunkType, FIoChunkId, FMappedName, FPackageFileVersion, FPackageId};
-use crate::zen::{FPackageObjectIndex, FZenPackageHeader, FScriptObjectStore, FScriptObjectEntry};
+use crate::zen::{FPackageObjectIndex, FZenPackageHeader, FZenPackageSummary, FScriptObjectStore, FScriptObjectEntry};
 
 /*
 ================
@@ -177,15 +177,27 @@ fn ReadHeader(&self, RedirectedId: FPackageId, PackageFileVersion: FPackageFileV
     let Chunk = self.FindChunk(ChunkId)
         .with_context(|| format!("Missing ExportBundleData for package {:?}", RedirectedId))?;
 
-    let ContainerHeaderVersion = Chunk.Container
-        .ContainerHeaderVersion()
+    let ContainerHeaderVersion = Chunk.Container.ContainerHeaderVersion()
         .with_context(|| format!("Failed to get ContainerHeaderVersion for {:?}", Chunk.Container.Name))?;
 
-    let Bytes = Chunk.ReadBytes()?;
-    let mut Reader = BinaryReader::New(&Bytes);
+    let ChunkSize = usize::try_from(Chunk.Size())?;
+    let InitialReadSize = Chunk.CompressionBlockSize().max(FZenPackageSummary::MIN_PEEK_BYTES);
+    let mut Bytes = Chunk.ReadPrefix(InitialReadSize)?;
 
-    let StoreEntry = Chunk.Container
-        .PackageStoreEntry(RedirectedId)
+    let HeaderSize = FZenPackageSummary::PeekHeaderSize(&Bytes)?;
+    ensure!(
+        FZenPackageSummary::MIN_PEEK_BYTES <= HeaderSize && HeaderSize <= ChunkSize,
+        "Invalid Zen header size {HeaderSize} for package {RedirectedId:?} (chunk size: {ChunkSize})"
+    );
+
+    if HeaderSize > Bytes.len()
+    {
+        Bytes = Chunk.ReadPrefix(HeaderSize)?;
+    }
+
+    let mut Reader = BinaryReader::New(&Bytes[..HeaderSize]);
+
+    let StoreEntry = Chunk.Container.PackageStoreEntry(RedirectedId)
         .or_else(|| self.PackageStoreEntry(RedirectedId));
 
     FZenPackageHeader::Read(&mut Reader, ContainerHeaderVersion, PackageFileVersion, StoreEntry)

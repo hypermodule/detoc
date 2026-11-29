@@ -405,6 +405,19 @@ pub struct FZenPackageSummary
 impl FZenPackageSummary
 {
 
+pub const MIN_PEEK_BYTES: usize = 8;
+
+pub fn PeekHeaderSize(Bytes: &[u8]) -> Result<usize>
+{
+    ensure!(
+        Bytes.len() >= Self::MIN_PEEK_BYTES,
+        "Zen package chunk is too small to read HeaderSize ({} bytes)", Bytes.len()
+    );
+
+    let HeaderSizeBytes = [Bytes[4], Bytes[5], Bytes[6], Bytes[7]];
+    Ok(u32::from_le_bytes(HeaderSizeBytes) as usize)
+}
+
 pub fn Read(Ar: &mut BinaryReader, ContainerHeaderVersion: EIoContainerHeaderVersion) -> Result<Self>
 {
     let bHasVersioningInfo = Ar.ReadBoolean32()?;
@@ -1095,6 +1108,7 @@ Tests
 #[cfg(test)]
 mod Tests
 {
+
 use std::fs;
 use anyhow::Context;
 use rstest::rstest;
@@ -1102,8 +1116,8 @@ use crate::common::EngineVersion;
 use super::*;
 
 #[rstest]
-#[case(EngineVersion::UE5_4, "tests/UE5_4/BP_ThirdPersonCharacter.uheader")]
 #[case(EngineVersion::UE5_4, "tests/UE5_4/EFruit.uheader")]
+#[case(EngineVersion::UE5_4, "tests/UE5_4/BP_ThirdPersonCharacter.uheader")]
 #[case(EngineVersion::UE5_5, "tests/UE5_5/BP_ThirdPersonCharacter.uheader")]
 #[case(EngineVersion::UE5_6, "tests/UE5_6/BP_ThirdPersonCharacter.uheader")]
 #[case(EngineVersion::UE5_7, "tests/UE5_7/BP_ThirdPersonCharacter.uheader")]
@@ -1122,6 +1136,23 @@ fn TestZenPackageHeaderRoundTrip(#[case] EngineVersion: EngineVersion, #[case] Z
     let NewHeaderBytes = Writer.IntoBytes();
 
     assert_eq!(OriginalHeaderBytes, NewHeaderBytes);
+
+    Ok(())
+}
+
+#[rstest]
+#[case("tests/UE5_4/EFruit.uheader", 480)]
+#[case("tests/UE5_4/BP_ThirdPersonCharacter.uheader", 6031)]
+#[case("tests/UE5_5/BP_ThirdPersonCharacter.uheader", 6043)]
+#[case("tests/UE5_6/BP_ThirdPersonCharacter.uheader", 6039)]
+#[case("tests/UE5_7/BP_ThirdPersonCharacter.uheader", 6551)]
+fn TestPeekHeaderSize(#[case] ZenHeaderPath: &str, #[case] ExpectedHeaderSize: usize) -> Result<()>
+{
+    let HeaderBytes = fs::read(ZenHeaderPath)
+        .with_context(|| format!("Failed to open {:?}", ZenHeaderPath))?;
+    let HeaderSize = FZenPackageSummary::PeekHeaderSize(&HeaderBytes)?;
+
+    assert_eq!(HeaderSize, ExpectedHeaderSize);
 
     Ok(())
 }

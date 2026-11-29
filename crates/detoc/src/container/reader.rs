@@ -186,10 +186,15 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, AesKeys: &HashMap<FGuid, AesKey>) -> Res
     Ok(Self { Name, Toc, Cas, ContainerHeader })
 }
 
+pub fn ReadChunkPrefixByIndex(&self, EntryIndex: TocEntryIndex, MaxBytes: usize) -> Result<Vec<u8>>
+{
+    self.Toc.ReadChunkPrefix(&self.Cas, EntryIndex, MaxBytes)
+        .with_context(|| format!("Failed to read prefix of chunk {} from container {:?}", EntryIndex, self.Name))
+}
+
 pub fn ReadChunkByIndex(&self, EntryIndex: TocEntryIndex) -> Result<Vec<u8>>
 {
-    self.Toc
-        .ReadChunk(&self.Cas, EntryIndex)
+    self.Toc.ReadChunk(&self.Cas, EntryIndex)
         .with_context(|| format!("Failed to read chunk {} from container {:?}", EntryIndex, self.Name))
 }
 
@@ -272,6 +277,11 @@ pub fn Size(&self) -> u64
     self.Container.Toc.ChunkOffsetLengths[self.EntryIndex].Length()
 }
 
+pub fn CompressionBlockSize(&self) -> usize
+{
+    self.Container.Toc.CompressionBlockSize as usize
+}
+
 pub fn Hash(&self) -> &'a FIoChunkHash
 {
     self.Container.Toc.ChunkMetas[self.EntryIndex].ChunkHash()
@@ -294,6 +304,11 @@ pub fn HashBytes(&self) -> &[u8]
 pub fn Path(&self) -> Option<String>
 {
     self.Container.ChunkPath(self.Id())
+}
+
+pub fn ReadPrefix(&self, MaxBytes: usize) -> Result<Vec<u8>>
+{
+    self.Container.ReadChunkPrefixByIndex(self.EntryIndex, MaxBytes)
 }
 
 pub fn ReadBytes(&self) -> Result<Vec<u8>>
