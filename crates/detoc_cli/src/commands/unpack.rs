@@ -387,7 +387,7 @@ fn MakeProgressBar(Total: usize) -> ProgressBar
     const Template: &str = "{spinner:.green} [{elapsed_precise}] [{wide_bar:.cyan/blue}] {pos}/{len} ({eta})";
 
     let Bar = ProgressBar::new(Total as u64);
-    Bar.set_style(ProgressStyle::with_template(Template).unwrap().progress_chars("#>-"));
+    Bar.set_style(ProgressStyle::with_template(Template).unwrap().progress_chars("#-"));
     Bar
 }
 
