@@ -34,6 +34,10 @@ pub enum Command
     /// Extract assets from directory of .utoc files
     #[command(name = "unpack")]
     Unpack(commands::unpack::UnpackArgs),
+
+    /// Extract chunk from .utoc (or directory of .utoc files)
+    #[command(name = "chunk")]
+    Chunk(commands::chunk::ChunkArgs),
 }
 
 fn ParseAesKey(Value: &str) -> Result<AesKey>
@@ -69,6 +73,10 @@ fn main() -> Result<()>
         Command::Unpack(UnpackArgs) =>
         {
             commands::unpack::Run(&UnpackArgs, AesKeys)?;
+        }
+        Command::Chunk(ChunkArgs) =>
+        {
+            commands::chunk::Run(&ChunkArgs, AesKeys)?;
         }
     }
 

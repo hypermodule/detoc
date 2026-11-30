@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
-use anyhow::{Result, bail};
+use anyhow::{bail, Result, Context};
 use hex::ToHex;
 use crate::io::{BinaryReader, BinaryWriter};
 use crate::common::hashing::CityHashUtf16IgnoreAsciiCase;
@@ -224,7 +224,7 @@ FIoChunkId
 ================
 */
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FIoChunkId
 {
     Id: [u8; 12],
@@ -285,14 +285,32 @@ pub fn FromContainerId(ContainerId: FIoContainerId) -> Self
     Self::New(ContainerId.Raw(), ChunkIndex, EIoChunkType::ContainerHeader)
 }
 
+pub fn FromBytes(Bytes: [u8; 12]) -> Result<Self>
+{
+    // Verify that the chunk type is valid
+    EIoChunkType::FromU8(Bytes[11])?;
+
+    Ok(Self { Id: Bytes })
+}
+
+pub fn FromHexString(HexString: &str) -> Result<Self>
+{
+    let mut Id = [0u8; 12];
+    hex::decode_to_slice(HexString, &mut Id)
+        .with_context(|| format!("invalid hex ChunkId '{HexString}' (expected 24 hex digits without leading '0x')"))?;
+
+    Self::FromBytes(Id)
+}
+
+pub fn ToHexString(&self) -> String
+{
+    hex::encode(self.Id)
+}
+
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let Id = Ar.ReadFixedBytes::<12>()?;
-
-    // Verify that the chunk type is valid
-    EIoChunkType::FromU8(Id[11])?;
-
-    Ok(Self { Id })
+    Self::FromBytes(Id)
 }
 
 pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
@@ -301,6 +319,22 @@ pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 }
 
 } // impl FIoChunkId
+
+impl Debug for FIoChunkId
+{
+
+fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
+{
+    write!(f, "{}", self.ToHexString())
+}
+
+} // impl Debug for FIoChunkId
+
+/*
+================
+EIoChunkType
+================
+*/
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

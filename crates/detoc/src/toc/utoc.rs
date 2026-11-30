@@ -114,7 +114,9 @@ pub fn AddChunkEntry(
 
 pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
 {
-    let Bytes = fs::read(Path)?;
+    let Bytes = fs::read(&Path)
+        .with_context(|| format!("Failed to read file '{}'", Path.as_ref().display()))?;
+    
     Self::FromBytes(&Bytes, AesKeys)
 }
 

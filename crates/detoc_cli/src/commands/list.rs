@@ -44,7 +44,7 @@ pub struct ListArgs
 pub fn Run(Args: &ListArgs, AesKeys: HashMap<FGuid, AesKey>, Out: &mut impl Write) -> Result<()>
 {
     let Options = ContainerOptions { AesKeys, bParseContainerHeader: Args.bShowStoreEntry };
-    
+
     let Env = FIoStoreEnvironment::Open(&Args.Utoc, &Options)?;
 
     if Args.bListAll
@@ -75,7 +75,7 @@ fn WriteChunkLine(Chunk: &FChunkInfo<'_>, Args: &ListArgs, Out: &mut impl Write)
     // TODO: Add column headers?
 
     write!(&mut Line, "{:30}", Chunk.Container.Name)?;
-    write!(&mut Line, " {}", hex::encode(ChunkId.AsBytes()))?;
+    write!(&mut Line, " {}", ChunkId.ToHexString())?;
 
     if Args.bShowHash
     {
