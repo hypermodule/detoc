@@ -60,15 +60,11 @@ fn main() -> Result<()>
     {
         Command::Info(InfoArgs) =>
         {
-            let mut Out = BufWriter::new(io::stdout().lock());
-            commands::info::Run(&InfoArgs, AesKeys, &mut Out)?;
-            Out.flush()?;
+            RunWithStdout(|Out| commands::info::Run(&InfoArgs, AesKeys, Out))?;
         }
         Command::List(ListArgs) =>
         {
-            let mut Out = BufWriter::new(io::stdout().lock());
-            commands::list::Run(&ListArgs, AesKeys, &mut Out)?;
-            Out.flush()?;
+            RunWithStdout(|Out| commands::list::Run(&ListArgs, AesKeys, Out))?;
         }
         Command::Unpack(UnpackArgs) =>
         {
@@ -81,4 +77,26 @@ fn main() -> Result<()>
     }
 
     Ok(())
+}
+
+fn RunWithStdout(Action: impl FnOnce(&mut BufWriter<io::StdoutLock<'_>>) -> Result<()>) -> Result<()>
+{
+    let mut Out = BufWriter::new(io::stdout().lock());
+    let Res = Action(&mut Out).and_then(|()| Ok(Out.flush()?));
+
+    match Res
+    {
+        Ok(()) => Ok(()),
+        Err(Error) if IsBrokenPipe(&Error) => Ok(()),
+        Err(Error) => Err(Error),
+    }
+}
+
+fn IsBrokenPipe(Error: &anyhow::Error) -> bool
+{
+    Error.chain().any(|Cause| {
+        Cause
+            .downcast_ref::<io::Error>()
+            .is_some_and(|IoErr| IoErr.kind() == io::ErrorKind::BrokenPipe)
+    })
 }

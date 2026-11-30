@@ -1,6 +1,4 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::io::Write;
 use std::path::PathBuf;
 use anyhow::Result;
@@ -34,18 +32,15 @@ pub struct ListArgs
     /// Show mounted chunk path
     #[arg(long = "path")]
     pub bShowPath: bool,
-
-    /// Show package store entry
-    #[arg(long = "store")]
-    pub bShowStoreEntry: bool,
 }
 
-// TODO: Piping into `head` gives an error?!
 pub fn Run(Args: &ListArgs, AesKeys: HashMap<FGuid, AesKey>, Out: &mut impl Write) -> Result<()>
 {
-    let Options = ContainerOptions { AesKeys, bParseContainerHeader: Args.bShowStoreEntry };
+    let Options = ContainerOptions { AesKeys, bParseContainerHeader: false };
 
     let Env = FIoStoreEnvironment::Open(&Args.Utoc, &Options)?;
+
+    WriteHeader(Args, Out)?;
 
     if Args.bListAll
     {
@@ -65,68 +60,71 @@ pub fn Run(Args: &ListArgs, AesKeys: HashMap<FGuid, AesKey>, Out: &mut impl Writ
     Ok(())
 }
 
+fn WriteHeader(Args: &ListArgs, Out: &mut impl Write) -> Result<()>
+{
+    write!(Out, "Container,ChunkId")?;
+
+    if Args.bShowHash
+    {
+        write!(Out, ",Hash")?;
+    }
+
+    if Args.bShowPackageId
+    {
+        write!(Out, ",PackageId")?;
+    }
+
+    write!(Out, ",ChunkType")?;
+
+    if Args.bShowSize
+    {
+        write!(Out, ",Size")?;
+    }
+
+    if Args.bShowPath
+    {
+        write!(Out, ",Path")?;
+    }
+
+    writeln!(Out)?;
+
+    Ok(())
+}
+
 fn WriteChunkLine(Chunk: &FChunkInfo<'_>, Args: &ListArgs, Out: &mut impl Write) -> Result<()>
 {
     let ChunkId = Chunk.Id();
     let ChunkType = ChunkId.ChunkType();
 
-    let mut Line = String::new();
-
-    // TODO: Add column headers?
-
-    write!(&mut Line, "{:30}", Chunk.Container.Name)?;
-    write!(&mut Line, " {}", ChunkId.ToHexString())?;
+    write!(Out, "{},{}", Chunk.Container.Name, ChunkId.ToHexString())?;
 
     if Args.bShowHash
     {
-        let HashHex = hex::encode(Chunk.HashBytes());
-        write!(&mut Line, " {}", HashHex)?;
+        write!(Out, ",{}", hex::encode(Chunk.HashBytes()))?;
     }
 
     if Args.bShowPackageId
     {
-        let PackageId: Cow<'static, str> = if ChunkType == EIoChunkType::ExportBundleData
+        write!(Out, ",")?;
+        if ChunkType == EIoChunkType::ExportBundleData
         {
-            ChunkId.PackageId().Raw().to_string().into()
+            write!(Out, "{}", ChunkId.PackageId().Raw())?;
         }
-        else
-        {
-            "-".into()
-        };
-
-        write!(&mut Line, " {:20}", PackageId)?;
     }
 
-    write!(&mut Line, " {:20}", ChunkType.ToString())?;
+    write!(Out, ",{}", ChunkType.ToString())?;
 
     if Args.bShowSize
     {
-        write!(&mut Line, " {:10}", Chunk.Size())?;
+        write!(Out, ",{}", Chunk.Size())?;
     }
 
     if Args.bShowPath
     {
-        let Path = Chunk.Path();
-        write!(&mut Line, " {}", Path.as_deref().unwrap_or("-"))?;
+        write!(Out, ",{}", Chunk.Path().as_deref().unwrap_or(""))?;
     }
 
-    if Args.bShowStoreEntry
-    {
-        if ChunkType == EIoChunkType::ExportBundleData
-        {
-            match Chunk.Container.PackageStoreEntry(ChunkId.PackageId())
-            {
-                Some(Entry) => write!(&mut Line, " {:?}", Entry)?,
-                None => write!(&mut Line, " -")?,
-            }
-        }
-        else
-        {
-            write!(&mut Line, " -")?;
-        }
-    }
-
-    writeln!(Out, "{}", Line)?;
+    writeln!(Out)?;
 
     Ok(())
 }
