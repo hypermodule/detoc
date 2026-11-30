@@ -25,22 +25,22 @@ pub struct FIoStoreEnvironment
 impl FIoStoreEnvironment
 {
 
-pub fn Open<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+pub fn Open<P: AsRef<Path>>(Path: P, Options: &ContainerOptions) -> Result<Self>
 {
     let Path = Path.as_ref();
 
     if Path.is_dir()
     {
-        Self::OpenDirectory(Path, AesKeys)
+        Self::OpenDirectory(Path, Options)
     }
     else
     {
-        let Container = FIoStoreContainer::Open(Path, AesKeys)?;
+        let Container = FIoStoreContainer::Open(Path, Options)?;
         Ok(Self { Containers: vec![Container] })
     }
 }
 
-fn OpenDirectory(Dir: &Path, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+fn OpenDirectory(Dir: &Path, Options: &ContainerOptions) -> Result<Self>
 {
     let mut Containers = Vec::new();
 
@@ -50,7 +50,7 @@ fn OpenDirectory(Dir: &Path, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
 
         if EntryPath.extension() == Some(OsStr::new("utoc"))
         {
-            let Container = FIoStoreContainer::Open(&EntryPath, AesKeys)?;
+            let Container = FIoStoreContainer::Open(&EntryPath, Options)?;
             Containers.push(Container);
         }
     }
@@ -157,7 +157,7 @@ pub struct FIoStoreContainer
 impl FIoStoreContainer
 {
 
-pub fn Open<P: AsRef<Path>>(TocPath: P, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+pub fn Open<P: AsRef<Path>>(TocPath: P, Options: &ContainerOptions) -> Result<Self>
 {
     let TocPath = TocPath.as_ref();
 
@@ -167,20 +167,28 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, AesKeys: &HashMap<FGuid, AesKey>) -> Res
         .to_string_lossy()
         .into_owned();
 
-    let Toc = FIoStoreTocResource::ReadFromFile(TocPath, AesKeys)?;
+    let Toc = FIoStoreTocResource::ReadFromFile(TocPath, &Options.AesKeys)?;
 
     let Cas = FileReader::Open(TocPath.with_extension("ucas"))?;
 
-    let HeaderChunkId = FIoChunkId::FromContainerId(Toc.ContainerId);
-    let ContainerHeader = match Toc.ChunkIdMap.get(&HeaderChunkId)
+    let ContainerHeader = if Options.bParseContainerHeader
     {
-        Some(&EntryIndex) =>
+        let HeaderChunkId = FIoChunkId::FromContainerId(Toc.ContainerId);
+
+        match Toc.ChunkIdMap.get(&HeaderChunkId)
         {
-            let Data = Toc.ReadChunk(&Cas, EntryIndex)?;
-            let Header = FIoContainerHeader::FromBytes(&Data).context("Failed to parse container header")?;
-            Some(Header)
+            Some(&EntryIndex) =>
+            {
+                let Data = Toc.ReadChunk(&Cas, EntryIndex)?;
+                let Header = FIoContainerHeader::FromBytes(&Data).context("Failed to parse container header")?;
+                Some(Header)
+            }
+            None => None,
         }
-        None => None,
+    }
+    else
+    {
+        None
     };
 
     Ok(Self { Name, Toc, Cas, ContainerHeader })
@@ -257,7 +265,7 @@ FChunkInfo
 ================
 */
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct FChunkInfo<'a>
 {
     pub Container: &'a FIoStoreContainer,
@@ -324,12 +332,39 @@ FPackageInfo
 ================
 */
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct FPackageInfo<'a>
 {
     pub Id: FPackageId,
     pub Container: &'a FIoStoreContainer,
 }
+
+/*
+================
+ContainerOptions
+================
+*/
+
+#[derive(Debug, Clone)]
+pub struct ContainerOptions
+{
+    pub AesKeys: HashMap<FGuid, AesKey>,
+    pub bParseContainerHeader: bool,
+}
+
+impl Default for ContainerOptions
+{
+
+fn default() -> Self
+{
+    Self
+    {
+        AesKeys: HashMap::new(),
+        bParseContainerHeader: true,
+    }
+}
+
+} // impl Default for ContainerOptions
 
 /*
 ================

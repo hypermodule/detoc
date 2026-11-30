@@ -1,11 +1,13 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write;
 use std::path::PathBuf;
 use anyhow::Result;
 use clap::Args;
-use detoc::container::{FChunkInfo, FIoStoreEnvironment};
-use detoc::common::EIoChunkType;
+use detoc::io::AesKey;
+use detoc::common::{EIoChunkType, FGuid};
+use detoc::container::{ContainerOptions, FChunkInfo, FIoStoreEnvironment};
 
 #[derive(Args, Debug)]
 pub struct ListArgs
@@ -39,8 +41,12 @@ pub struct ListArgs
 }
 
 // TODO: Piping into `head` gives an error?!
-pub fn Run(Env: &FIoStoreEnvironment, Args: &ListArgs, Out: &mut impl Write) -> Result<()>
+pub fn Run(Args: &ListArgs, AesKeys: HashMap<FGuid, AesKey>, Out: &mut impl Write) -> Result<()>
 {
+    let Options = ContainerOptions { AesKeys, bParseContainerHeader: Args.bShowStoreEntry };
+    
+    let Env = FIoStoreEnvironment::Open(&Args.Utoc, &Options)?;
+
     if Args.bListAll
     {
         for Chunk in Env.ChunksAll()

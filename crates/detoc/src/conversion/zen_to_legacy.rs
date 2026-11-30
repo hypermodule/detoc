@@ -1074,7 +1074,7 @@ mod Tests
 {
 
 use crate::common::EngineVersion;
-use crate::container::FIoStoreEnvironment;
+use crate::container::{ContainerOptions, FIoStoreEnvironment};
 use super::*;
 
 #[test]
@@ -1084,7 +1084,7 @@ fn TestDebug() -> Result<()>
     let PackageFileVersion = EngineVersion.PackageFileVersion();
 
     let PakPath = "/home/hyper/Documents/Unreal Projects/ThirdPersonBpUE5_4/Linux/ThirdPersonBpUE5_4/Content/Paks/";
-    let Env = FIoStoreEnvironment::Open(PakPath, &HashMap::default())?;
+    let Env = FIoStoreEnvironment::Open(PakPath, &ContainerOptions::default())?;
 
     let PackageId = FPackageId::FromName("/Game/LevelPrototyping/Materials/MI_Shiny_Green");
 

@@ -8,7 +8,6 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use detoc::io::AesKey;
 use detoc::common::FGuid;
-use detoc::container::FIoStoreEnvironment;
 
 #[derive(Parser, Debug)]
 #[command(name = "detoc", version)]
@@ -57,22 +56,19 @@ fn main() -> Result<()>
     {
         Command::Info(InfoArgs) =>
         {
-            let bIsDirectory = InfoArgs.Path.is_dir();
-            let Env = FIoStoreEnvironment::Open(&InfoArgs.Path, &AesKeys)?;
             let mut Out = BufWriter::new(io::stdout().lock());
-            commands::info::Run(&Env, bIsDirectory, &mut Out)?;
+            commands::info::Run(&InfoArgs, AesKeys, &mut Out)?;
             Out.flush()?;
         }
         Command::List(ListArgs) =>
         {
-            let Env = FIoStoreEnvironment::Open(&ListArgs.Utoc, &AesKeys)?;
             let mut Out = BufWriter::new(io::stdout().lock());
-            commands::list::Run(&Env, &ListArgs, &mut Out)?;
+            commands::list::Run(&ListArgs, AesKeys, &mut Out)?;
             Out.flush()?;
         }
         Command::Unpack(UnpackArgs) =>
         {
-            commands::unpack::Run(&UnpackArgs, &AesKeys)?;
+            commands::unpack::Run(&UnpackArgs, AesKeys)?;
         }
     }
 

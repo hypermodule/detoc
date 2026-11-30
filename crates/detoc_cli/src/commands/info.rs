@@ -1,8 +1,11 @@
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 use anyhow::Result;
 use clap::Args;
-use detoc::container::{FIoStoreContainer, FIoStoreEnvironment};
+use detoc::common::FGuid;
+use detoc::io::AesKey;
+use detoc::container::{ContainerOptions, FIoStoreContainer, FIoStoreEnvironment};
 
 #[derive(Args, Debug)]
 pub struct InfoArgs
@@ -11,8 +14,13 @@ pub struct InfoArgs
     pub Path: PathBuf,
 }
 
-pub fn Run(Env: &FIoStoreEnvironment, bIsDirectory: bool, Out: &mut impl Write) -> Result<()>
+pub fn Run(Args: &InfoArgs, AesKeys: HashMap<FGuid, AesKey>, Out: &mut impl Write) -> Result<()>
 {
+    let Options = ContainerOptions { AesKeys, bParseContainerHeader: true };
+    let bIsDirectory = Args.Path.is_dir();
+
+    let Env = FIoStoreEnvironment::Open(&Args.Path, &Options)?;
+
     if bIsDirectory
     {
         writeln!(Out, "VIRTUAL")?;

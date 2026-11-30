@@ -1,11 +1,11 @@
 #![allow(non_snake_case, non_upper_case_globals)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use anyhow::{Context, Result};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 use detoc::common::{EngineVersion, FPackageId, FPackageIndex};
-use detoc::container::FIoStoreEnvironment;
+use detoc::container::{ContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
 use detoc::io::{BinaryReader, BinaryWriter};
 use detoc::legacy::{FLegacyPackageFileSummary, FLegacyPackageHeader};
@@ -19,7 +19,7 @@ use detoc::zen::FZenPackageHeader;
 fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] ContainerDir: &str) -> Result<()>
 {
     let PackageFileVersion = EngineVersion.PackageFileVersion();
-    let Env = FIoStoreEnvironment::Open(ContainerDir, &HashMap::default())
+    let Env = FIoStoreEnvironment::Open(ContainerDir, &ContainerOptions::default())
         .with_context(|| format!("Failed to open IoStore container directory {ContainerDir:?}"))?;
 
     let mut Seen = HashSet::new();

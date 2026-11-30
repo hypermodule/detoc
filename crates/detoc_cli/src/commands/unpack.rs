@@ -9,7 +9,7 @@ use clap::builder::{PossibleValuesParser, TypedValueParser};
 use rayon::prelude::*;
 use indicatif::{ProgressBar, ProgressStyle};
 use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
-use detoc::container::FIoStoreEnvironment;
+use detoc::container::{ContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
 use detoc::io::AesKey;
 
@@ -55,7 +55,7 @@ pub struct UnpackArgs
     pub bScriptObjects: bool,
 }
 
-pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
+pub fn Run(Args: &UnpackArgs, AesKeys: HashMap<FGuid, AesKey>) -> Result<()>
 {
     if !Args.Input.exists()
     {
@@ -67,8 +67,10 @@ pub fn Run(Args: &UnpackArgs, AesKeys: &HashMap<FGuid, AesKey>) -> Result<()>
         bail!("For legacy extraction, pass the path of Paks directory containing .utoc files (including global.utoc).");
     }
 
+    let Options = ContainerOptions { AesKeys, bParseContainerHeader: true };
+
     let Spinner = MakeSpinner("Opening containers...");
-    let EnvResult = FIoStoreEnvironment::Open(&Args.Input, AesKeys);
+    let EnvResult = FIoStoreEnvironment::Open(&Args.Input, &Options);
     Spinner.finish_and_clear();
 
     let Env = EnvResult?;
@@ -397,7 +399,6 @@ UnpackFormat
 ================
 */
 
-// TODO: We should also support extracting a single chunk
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum UnpackFormat
 {
