@@ -13,8 +13,14 @@ use detoc::common::FGuid;
 #[command(name = "detoc", version)]
 pub struct CliArgs
 {
-    #[arg(short = 'a', long = "aes-key", global = true, value_parser = ParseAesKey)]
-    pub AesKey: Option<AesKey>,
+    #[arg(
+        short = 'a',
+        long = "aes-key",
+        global = true,
+        value_name = "[GUID=]KEY",
+        value_parser = ParseAesKey
+    )]
+    pub AesKeys: Vec<AesKeyArg>,
 
     #[command(subcommand)]
     pub Command: Command,
@@ -40,20 +46,14 @@ pub enum Command
     Chunk(commands::chunk::ChunkArgs),
 }
 
-fn ParseAesKey(Value: &str) -> Result<AesKey>
-{
-    AesKey::FromHexString(Value)
-}
-
 fn main() -> Result<()>
 {
     let Args = CliArgs::parse();
 
-    // TODO: Add support for multiple keys
     let mut AesKeys = HashMap::new();
-    if let Some(Key) = Args.AesKey
+    for Entry in Args.AesKeys
     {
-        AesKeys.insert(FGuid::default(), Key);
+        AesKeys.insert(Entry.Guid, Entry.Key);
     }
 
     match Args.Command
@@ -78,6 +78,36 @@ fn main() -> Result<()>
 
     Ok(())
 }
+
+/*
+================
+AES key parsing
+================
+*/
+
+#[derive(Debug, Clone)]
+pub struct AesKeyArg
+{
+    pub Guid: FGuid,
+    pub Key: AesKey,
+}
+
+fn ParseAesKey(Value: &str) -> Result<AesKeyArg>
+{
+    let (Guid, Key) = match Value.split_once('=')
+    {
+        Some((GuidStr, KeyStr)) => (FGuid::FromString(GuidStr)?, AesKey::FromHexString(KeyStr)?),
+        None => (FGuid::default(), AesKey::FromHexString(Value)?),
+    };
+
+    Ok(AesKeyArg { Guid, Key })
+}
+
+/*
+================
+stdout voodoo
+================
+*/
 
 fn RunWithStdout(Action: impl FnOnce(&mut BufWriter<io::StdoutLock<'_>>) -> Result<()>) -> Result<()>
 {

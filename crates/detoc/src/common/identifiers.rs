@@ -23,6 +23,22 @@ pub struct FGuid
 impl FGuid
 {
 
+pub fn FromString(Value: &str) -> Result<Self>
+{
+    let HexString = Value.replace('-', "");
+
+    let mut Bytes = [0u8; 16];
+    hex::decode_to_slice(&HexString, &mut Bytes)
+        .with_context(|| format!("Invalid GUID (expected 32 hex digits): {}", Value))?;
+
+    let A = u32::from_be_bytes([Bytes[0], Bytes[1], Bytes[2], Bytes[3]]);
+    let B = u32::from_be_bytes([Bytes[4], Bytes[5], Bytes[6], Bytes[7]]);
+    let C = u32::from_be_bytes([Bytes[8], Bytes[9], Bytes[10], Bytes[11]]);
+    let D = u32::from_be_bytes([Bytes[12], Bytes[13], Bytes[14], Bytes[15]]);
+
+    Ok(Self { A, B, C, D })
+}
+
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let A = Ar.ReadU32()?;
