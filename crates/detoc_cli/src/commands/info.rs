@@ -60,5 +60,11 @@ pub fn PrintContainerInfo(Container: &FIoStoreContainer, Depth: usize, Out: &mut
     writeln!(Out, "{}ContainerHeaderVersion: {:?}", ChildIndent, Container.ContainerHeaderVersion())?;
     writeln!(Out, "{}CompressionMethods: {:?}", ChildIndent, Container.Toc.CompressionMethods)?;
 
+    writeln!(Out, "{}Partitions: {}", ChildIndent, Container.Toc.PartitionCount)?;
+    if Container.Toc.PartitionCount > 1
+    {
+        writeln!(Out, "{}PartitionSize: {}", ChildIndent, Container.Toc.PartitionSize)?;
+    }
+
     Ok(())
 }

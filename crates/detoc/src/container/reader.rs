@@ -3,8 +3,8 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use anyhow::{Context, Result};
-use crate::io::{AesKey, BinaryReader, FileReader};
-use crate::toc::{FIoStoreTocResource, TocEntryIndex};
+use crate::io::{AesKey, BinaryReader};
+use crate::toc::{CasReader, FIoStoreTocResource, TocEntryIndex};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::common::{EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
 use crate::common::{FIoChunkHash, FIoChunkId, FPackageId};
@@ -150,7 +150,7 @@ pub struct FIoStoreContainer
 {
     pub Name: String,
     pub Toc: FIoStoreTocResource,
-    pub Cas: FileReader,
+    pub Cas: CasReader,
     pub ContainerHeader: Option<FIoContainerHeader>,
 }
 
@@ -169,7 +169,7 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, Options: &ContainerOptions) -> Result<Se
 
     let Toc = FIoStoreTocResource::ReadFromFile(TocPath, &Options.AesKeys)?;
 
-    let Cas = FileReader::Open(TocPath.with_extension("ucas"))?;
+    let Cas = CasReader::Open(TocPath, Toc.PartitionCount, Toc.PartitionSize)?;
 
     let ContainerHeader = if Options.bParseContainerHeader
     {

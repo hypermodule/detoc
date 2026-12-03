@@ -1,13 +1,76 @@
-use anyhow::Result;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use anyhow::{ensure, Context, Result};
 use crate::io::FileReader;
 use crate::toc::{FIoStoreTocResource, TocEntryIndex};
+
+/*
+================
+CasReader
+================
+*/
+
+#[derive(Debug)]
+pub struct CasReader
+{
+    Partitions: Vec<FileReader>,
+    PartitionSize: u64,
+}
+
+impl CasReader
+{
+
+pub fn Open(TocPath: &Path, PartitionCount: u32, PartitionSize: u64) -> Result<Self>
+{
+    ensure!(PartitionSize > 0, "Partition size zero is invalid");
+
+    let mut Partitions = Vec::new();
+    for PartitionIndex in 0..PartitionCount
+    {
+        let PartitionPath = PartitionPath(TocPath, PartitionIndex)?;
+        let Partition = FileReader::Open(&PartitionPath)
+            .with_context(|| format!("Failed to open partition: '{}'", PartitionPath.display()))?;
+        Partitions.push(Partition);
+    }
+
+    Ok(Self { Partitions, PartitionSize })
+}
+
+pub fn ReadAt(&self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
+{
+    let PartitionIndex = usize::try_from(Offset / self.PartitionSize)?;
+    let PartitionOffset = Offset % self.PartitionSize;
+
+    let Partition = self.Partitions.get(PartitionIndex)
+        .with_context(|| format!("Partition index {PartitionIndex} out of bounds"))?;
+
+    Partition.ReadAt(PartitionOffset, Buffer)
+}
+
+} // impl CasReader
+
+fn PartitionPath(TocPath: &Path, PartitionIndex: u32) -> Result<PathBuf>
+{
+    if PartitionIndex == 0
+    {
+        return Ok(TocPath.with_extension("ucas"));
+    }
+
+    let Stem = TocPath.file_stem()
+        .with_context(|| format!("Failed to get file stem for: '{}'", TocPath.display()))?;
+
+    let mut FileName = OsString::from(Stem);
+    FileName.push(format!("_s{}.ucas", PartitionIndex));
+
+    Ok(TocPath.with_file_name(FileName))
+}
 
 impl FIoStoreTocResource
 {
 
 pub fn ReadChunkPrefix(
     &self,
-    Cas: &FileReader,
+    Cas: &CasReader,
     EntryIndex: TocEntryIndex,
     MaxBytes: usize
 ) -> Result<Vec<u8>>
@@ -68,7 +131,7 @@ pub fn ReadChunkPrefix(
 
 pub fn ReadChunk(
     &self,
-    Cas: &FileReader,
+    Cas: &CasReader,
     EntryIndex: TocEntryIndex
 ) -> Result<Vec<u8>>
 {
@@ -77,7 +140,7 @@ pub fn ReadChunk(
 
 fn ReadRawBlock<'a>(
     &self,
-    CasAr: &FileReader,
+    Cas: &CasReader,
     Offset: u64,
     Size: usize,
     Buf: &'a mut [u8],
@@ -86,12 +149,12 @@ fn ReadRawBlock<'a>(
     if let Some(Key) = &self.EncryptionKey
     {
         let AlignedBuf = &mut Buf[..Size.next_multiple_of(16)];
-        CasAr.ReadAt(Offset, AlignedBuf)?;
+        Cas.ReadAt(Offset, AlignedBuf)?;
         Key.Decrypt(AlignedBuf);
     }
     else
     {
-        CasAr.ReadAt(Offset, &mut Buf[..Size])?;
+        Cas.ReadAt(Offset, &mut Buf[..Size])?;
     }
 
     Ok(&Buf[..Size])
