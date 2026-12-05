@@ -975,6 +975,11 @@ pub struct FObjectImport
 impl FObjectImport
 {
 
+pub fn IsPackage(&self) -> bool
+{
+    self.OuterIndex.IsNull()
+}
+
 pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
 {
     let ClassPackage = FMinimalName::Read(Ar)?;

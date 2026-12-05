@@ -46,7 +46,7 @@ pub fn CreateFromNames(Type: EMappedNameType, Names: Vec<String>) -> Self
 
 pub fn Resolve(&self, Name: FMappedName) -> Cow<'_, str>
 {
-    assert_eq!(Name.Type, self.Type, "Internal error: FMappedName type mismatch");
+    debug_assert_eq!(Name.Type, self.Type, "Internal error: FMappedName type mismatch");
 
     let Text = &self.Names[Name.Index as usize];
 
