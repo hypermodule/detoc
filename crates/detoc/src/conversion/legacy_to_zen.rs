@@ -7,7 +7,7 @@ use crate::container::FFilePackageStoreEntry;
 use crate::conversion::FSerializedAssetBundle;
 use crate::io::BinaryReader;
 use crate::legacy::{EPackageFlags, FLegacyPackageHeader};
-use crate::zen::{ExternalPackageDependency, FBulkDataMapEntry, FDependencyBundleEntry, FDependencyBundleHeader, FPackageImportReference};
+use crate::zen::{EExportFilterFlags, EObjectFlags, ExternalPackageDependency, FBulkDataMapEntry, FDependencyBundleEntry, FDependencyBundleHeader, FPackageImportReference};
 use crate::zen::{FExportBundleEntry, FExportBundleHeader, FExportMapEntry, FInternalDependencyArc};
 use crate::zen::{FPackageObjectIndex, FZenPackageHeader, FZenPackageSummary, FZenPackageVersioningInfo};
 
@@ -47,7 +47,7 @@ fn BuildZenHeader(
 
     let mut NameMap = BuildInitialNameMap(LegacyHeader)?;
     let ImportTable = BuildImportTable(LegacyHeader)?;
-    let ExportMap = BuildExportMap(LegacyHeader, &ImportTable.ImportMap, &mut NameMap)?;
+    let ExportMap = BuildExportMap(LegacyHeader, &ImportTable, &mut NameMap)?;
     let Summary = BuildSummary(LegacyHeader, &mut NameMap)?;
     let VersioningInfo = BuildVersioningInfo(LegacyHeader, ContainerHeaderVersion);
     let BulkData = BuildBulkData(LegacyHeader);
@@ -119,13 +119,12 @@ fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<ZenImportTabl
 
     for (ImportIndex, Import) in LegacyHeader.Imports.iter().enumerate()
     {
-        let (PackageName, FullImportName) =
-            GetPackageNameAndFullName(LegacyHeader, FPackageIndex::Import(ImportIndex as u32))?;
+        let ObjectPath = ObjectPath::Resolve(LegacyHeader, FPackageIndex::Import(ImportIndex as u32))?;
 
         // Case 1: /Script/ import -> ScriptImport
-        if PackageName.starts_with("/Script/")
+        if ObjectPath.PackageName.starts_with("/Script/")
         {
-            ImportMap.push(FPackageObjectIndex::FromObjectPath(&FullImportName));
+            ImportMap.push(FPackageObjectIndex::FromObjectPath(&ObjectPath.FullName()));
             continue;
         }
 
@@ -135,8 +134,8 @@ fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<ZenImportTabl
             let ClassName = LegacyHeader.NameMap.Resolve(Import.ClassName)?;
             if ClassName.eq_ignore_ascii_case("PrestreamPackage")
             {
-                let PackageId = FPackageId::FromName(&PackageName);
-                Packages.entry(PackageId).or_insert(PackageName);
+                let PackageId = FPackageId::FromName(&ObjectPath.PackageName);
+                Packages.entry(PackageId).or_insert(ObjectPath.PackageName);
             }
 
             ImportMap.push(FPackageObjectIndex::NULL);
@@ -144,16 +143,15 @@ fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<ZenImportTabl
         }
 
         // Case 3: Importing an export from another cooked package
-        let PackageRelativePath = &FullImportName[PackageName.len() + 1..];
-        let ExportHash = CityHashUtf16IgnoreAsciiCase(PackageRelativePath);
+        let ExportHash = ObjectPath.PublicExportHash();
         let HashIndex = *ExportHashLookup.entry(ExportHash).or_insert_with(|| {
             let NewIndex = ImportedPublicExportHashes.len() as u32;
             ImportedPublicExportHashes.push(ExportHash);
             NewIndex
         });
 
-        let PackageId = FPackageId::FromName(&PackageName);
-        Packages.entry(PackageId).or_insert(PackageName);
+        let PackageId = FPackageId::FromName(&ObjectPath.PackageName);
+        Packages.entry(PackageId).or_insert(ObjectPath.PackageName);
         PendingImports.push((ImportIndex, PackageId, HashIndex));
         ImportMap.push(FPackageObjectIndex::NULL); // Patched below once package order is final
     }
@@ -176,75 +174,6 @@ fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<ZenImportTabl
     })
 }
 
-// OuterChain ("/Game/Meshes/SM_Rock" -> "SM_Rock" -> "BodySetup")
-//   -> ("/Game/Meshes/SM_Rock", "/game/meshes/sm_rock/sm_rock/bodysetup")
-fn GetPackageNameAndFullName(
-    LegacyHeader: &FLegacyPackageHeader,
-    PackageIndex: FPackageIndex
-) -> Result<(String, String)>
-{
-    ensure!(!PackageIndex.IsNull(), "Can't resolve object path for null package index");
-
-    // Walk OuterIndex from innermost to outermost
-    let mut OuterChain = Vec::new();
-    let mut Visited = HashSet::new();
-    let mut Current = PackageIndex;
-    while !Current.IsNull()
-    {
-        ensure!(Visited.insert(Current), "Cycle detected in OuterIndex chain starting at {:?}", PackageIndex);
-        OuterChain.push(Current);
-
-        Current = match Current
-        {
-            FPackageIndex::Import(Index) =>
-            {
-                LegacyHeader.Imports.get(Index as usize)
-                    .with_context(|| format!("Import index {} out of bounds", Index))?
-                    .OuterIndex
-            }
-            FPackageIndex::Export(Index) =>
-            {
-                LegacyHeader.Exports.get(Index as usize)
-                    .with_context(|| format!("Export index {} out of bounds", Index))?
-                    .OuterIndex
-            }
-            FPackageIndex::Null => unreachable!(),
-        };
-    }
-
-    // Reverse to outermost comes first (Package -> Asset -> Object)
-    OuterChain.reverse();
-
-    let (PackageName, StartIndex) = match OuterChain[0]
-    {
-        FPackageIndex::Import(Index) =>
-        {
-            let Name = LegacyHeader.NameMap.Resolve(LegacyHeader.Imports[Index as usize].ObjectName)?;
-            (Name.into_owned(), 1)
-        }
-        FPackageIndex::Export(_) => (LegacyHeader.Summary.PackageName.clone(), 0),
-        FPackageIndex::Null => unreachable!(),
-    };
-
-    let mut FullName = PackageName.clone();
-    for &Outer in &OuterChain[StartIndex..]
-    {
-        FullName.push('/');
-
-        let Segment = match Outer
-        {
-            FPackageIndex::Import(Index) => LegacyHeader.NameMap.Resolve(LegacyHeader.Imports[Index as usize].ObjectName)?,
-            FPackageIndex::Export(Index) => LegacyHeader.NameMap.Resolve(LegacyHeader.Exports[Index as usize].ObjectName)?,
-            FPackageIndex::Null => unreachable!(),
-        };
-
-        FullName.push_str(&Segment);
-    }
-
-    FullName.make_ascii_lowercase();
-    Ok((PackageName, FullName))
-}
-
 #[derive(Debug)]
 struct ZenImportTable
 {
@@ -254,6 +183,26 @@ struct ZenImportTable
     ImportedPublicExportHashes: Vec<u64>,
 }
 
+impl ZenImportTable
+{
+
+fn Resolve(&self, PackageIndex: FPackageIndex) -> Result<FPackageObjectIndex>
+{
+    match PackageIndex
+    {
+        FPackageIndex::Null => Ok(FPackageObjectIndex::NULL),
+        FPackageIndex::Export(Index) => Ok(FPackageObjectIndex::FromExport(Index)),
+        FPackageIndex::Import(Index) =>
+        {
+            self.ImportMap.get(Index as usize)
+                .copied()
+                .with_context(|| format!("Import index {} is out of bounds", Index))
+        }
+    }
+}
+
+} // impl ZenImportTable
+
 /*
 ================
 BuildExportMap
@@ -261,11 +210,67 @@ BuildExportMap
 */
 
 fn BuildExportMap(
-    FLegacyPackageHeader: &FLegacyPackageHeader,
-    ImportMap: &Vec<FPackageObjectIndex>,
+    LegacyHeader: &FLegacyPackageHeader,
+    ImportTable: &ZenImportTable,
     NameMap: &mut FNameMap
-) -> Result<Vec<FExportMapEntry>> {
-    todo!()
+) -> Result<Vec<FExportMapEntry>>
+{
+    let mut ExportMap = Vec::with_capacity(LegacyHeader.Exports.len());
+
+    for (ExportIndex, Export) in LegacyHeader.Exports.iter().enumerate()
+    {
+        let CookedSerialOffset = u64::try_from(Export.SerialOffset)?;
+        let CookedSerialSize = u64::try_from(Export.SerialSize)?;
+
+        let RawObjectName = LegacyHeader.NameMap.Resolve(Export.ObjectName)?;
+        let ObjectName = NameMap.Store(&RawObjectName);
+
+        let OuterIndex = ImportTable.Resolve(Export.OuterIndex)?;
+        let ClassIndex = ImportTable.Resolve(Export.ClassIndex)?;
+        let SuperIndex = ImportTable.Resolve(Export.SuperIndex)?;
+        let TemplateIndex = ImportTable.Resolve(Export.TemplateIndex)?;
+
+        let bIsPublic = (Export.ObjectFlags & EObjectFlags::Public as u32) != 0 || Export.bGeneratePublicHash;
+        let PublicExportHash = if bIsPublic
+        {
+            let ObjectPath = ObjectPath::Resolve(LegacyHeader, FPackageIndex::Export(ExportIndex as u32))?;
+            ObjectPath.PublicExportHash()
+        }
+        else
+        {
+            0
+        };
+
+        let FilterFlags = if Export.bNotForClient
+        {
+            EExportFilterFlags::NotForClient
+        }
+        else if Export.bNotForServer
+        {
+            EExportFilterFlags::NotForServer
+        }
+        else
+        {
+            EExportFilterFlags::None
+        };
+
+        ExportMap.push(FExportMapEntry
+        {
+            CookedSerialOffset,
+            CookedSerialSize,
+            ObjectName,
+            OuterIndex,
+            ClassIndex,
+            SuperIndex,
+            TemplateIndex,
+            PublicExportHash,
+            ObjectFlags: Export.ObjectFlags,
+            FilterFlags,
+            Padding: [0; 3],
+        });
+    }
+
+    Ok(ExportMap)
 }
 
 /*
@@ -411,3 +416,112 @@ pub struct ConvertedZenPackage
     pub PackageData: Vec<u8>,
     pub SourcePackageName: Option<String>,
 }
+
+/*
+================
+ObjectPath
+================
+*/
+
+#[derive(Debug)]
+struct ObjectPath
+{
+    PackageName: String,
+    PackageRelativePath: String,
+}
+
+impl ObjectPath
+{
+
+fn FullName(&self) -> String
+{
+    if self.PackageRelativePath.is_empty()
+    {
+        self.PackageName.clone()
+    }
+    else
+    {
+        format!("{}/{}", self.PackageName, self.PackageRelativePath)
+    }
+}
+
+fn PublicExportHash(&self) -> u64
+{
+    debug_assert!(!self.PackageRelativePath.is_empty());
+    CityHashUtf16IgnoreAsciiCase(&self.PackageRelativePath)
+}
+
+fn Resolve(LegacyHeader: &FLegacyPackageHeader, PackageIndex: FPackageIndex) -> Result<Self>
+{
+    ensure!(!PackageIndex.IsNull(), "Can't resolve object path for null package index");
+
+    // Walk OuterIndex from innermost to outermost
+    let mut OuterChain = Vec::new();
+    let mut Visited = HashSet::new();
+    let mut Current = PackageIndex;
+    while !Current.IsNull()
+    {
+        ensure!(Visited.insert(Current), "Cycle detected in OuterIndex chain starting at {:?}", PackageIndex);
+        OuterChain.push(Current);
+
+        Current = match Current
+        {
+            FPackageIndex::Import(Index) =>
+            {
+                LegacyHeader.Imports.get(Index as usize)
+                    .with_context(|| format!("Import index {} out of bounds", Index))?
+                    .OuterIndex
+            }
+            FPackageIndex::Export(Index) =>
+            {
+                LegacyHeader.Exports.get(Index as usize)
+                    .with_context(|| format!("Export index {} out of bounds", Index))?
+                    .OuterIndex
+            }
+            FPackageIndex::Null => unreachable!(),
+        };
+    }
+
+    // Reverse so outermost comes first (Package -> Asset -> Object)
+    OuterChain.reverse();
+
+    let (PackageName, StartIndex) = match OuterChain[0]
+    {
+        FPackageIndex::Import(Index) =>
+        {
+            let Name = LegacyHeader.NameMap.Resolve(LegacyHeader.Imports[Index as usize].ObjectName)?;
+            (Name.into_owned(), 1)
+        }
+        FPackageIndex::Export(_) => (LegacyHeader.Summary.PackageName.clone(), 0),
+        FPackageIndex::Null => unreachable!(),
+    };
+
+    let mut PackageRelativePath = String::new();
+    for &Outer in &OuterChain[StartIndex..]
+    {
+        if !PackageRelativePath.is_empty()
+        {
+            PackageRelativePath.push('/');
+        }
+
+        let Segment = match Outer
+        {
+            FPackageIndex::Import(Index) =>
+            {
+                LegacyHeader.NameMap.Resolve(LegacyHeader.Imports[Index as usize].ObjectName)?
+            }
+            FPackageIndex::Export(Index) =>
+            {
+                LegacyHeader.NameMap.Resolve(LegacyHeader.Exports[Index as usize].ObjectName)?
+            }
+            FPackageIndex::Null => unreachable!(),
+        };
+
+        PackageRelativePath.push_str(&Segment);
+    }
+
+    Ok(ObjectPath { PackageName, PackageRelativePath })
+}
+
+
+} // impl ObjectPath
