@@ -872,6 +872,11 @@ impl FDependencyBundleEntry
 
 pub const SIZE: usize = FPackageIndex::SIZE;
 
+pub fn New(LocalImportOrExportIndex: FPackageIndex) -> Self
+{
+    Self { LocalImportOrExportIndex }
+}
+
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let LocalImportOrExportIndex = FPackageIndex::Read(Ar)?;

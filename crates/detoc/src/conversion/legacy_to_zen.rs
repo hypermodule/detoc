@@ -434,13 +434,86 @@ fn BuildDependencyBundles(
 
     let LoadOrder = SortExportLoadOrder(ExportMap, &ExportDependencies)?;
 
-    if ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo
+    if ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo // >= UE 5.3
     {
-        todo!() // TODO: BuildDependencyBundlesNew
+        Ok(BuildDependencyBundlesNew(ExportCount, &ImportTable.ImportMap, LoadOrder, &ExportDependencies))
     }
-    else
+    else // < UE 5.3
     {
-        todo!() // TODO: BuildDependencyBundlesLegacy
+        todo!() // TODO: BuildDependencyBundlesOld
+    }
+}
+
+fn BuildDependencyBundlesNew(
+    ExportCount: usize,
+    ImportMap: &[FPackageObjectIndex],
+    LoadOrder: Vec<FExportBundleEntry>,
+    ExportDependencies: &HashMap<DependencyGraphNode, Vec<DependencyGraphNode>>,
+) -> ZenDependencyBundles
+{
+    use EExportCommandType::*;
+
+    let GatherDeps = |Entries: &mut Vec<FDependencyBundleEntry>, ToNode: &DependencyGraphNode, FromCmd: EExportCommandType| -> u32
+    {
+        let StartLen = Entries.len();
+
+        if let Some(Deps) = ExportDependencies.get(ToNode)
+        {
+            for &FromNode in Deps
+            {
+                if FromNode.CommandType != FromCmd || FromNode.PackageIndex == ToNode.PackageIndex
+                {
+                    continue;
+                }
+
+                let bInclude = match FromNode.PackageIndex
+                {
+                    FPackageIndex::Export(_) => true,
+                    FPackageIndex::Import(Index) => ImportMap.get(Index as usize).is_some_and(|Obj| Obj.IsPackageImport()),
+                    FPackageIndex::Null => false,
+                };
+
+                if bInclude
+                {
+                    Entries.push(FDependencyBundleEntry::New(FromNode.PackageIndex));
+                }
+            }
+        }
+
+        (Entries.len() - StartLen) as u32
+    };
+
+    let mut DependencyBundleHeaders = Vec::with_capacity(ExportCount);
+    let mut DependencyBundleEntries = Vec::new();
+
+    for ExportIndex in 0..ExportCount
+    {
+        let PackageIndex = FPackageIndex::Export(ExportIndex as u32);
+        let CreateNode = DependencyGraphNode { PackageIndex, CommandType: Create };
+        let SerializeNode = DependencyGraphNode { PackageIndex, CommandType: Serialize };
+
+        let FirstEntryIndex = DependencyBundleEntries.len() as i32;
+        let CreateBeforeCreateDependencies = GatherDeps(&mut DependencyBundleEntries, &CreateNode, Create);
+        let SerializeBeforeCreateDependencies = GatherDeps(&mut DependencyBundleEntries, &CreateNode, Serialize);
+        let CreateBeforeSerializeDependencies = GatherDeps(&mut DependencyBundleEntries, &SerializeNode, Create);
+        let SerializeBeforeSerializeDependencies = GatherDeps(&mut DependencyBundleEntries, &SerializeNode, Serialize);
+
+        DependencyBundleHeaders.push(FDependencyBundleHeader
+        {
+            FirstEntryIndex,
+            CreateBeforeCreateDependencies,
+            SerializeBeforeCreateDependencies,
+            CreateBeforeSerializeDependencies,
+            SerializeBeforeSerializeDependencies,
+        });
+    }
+
+    ZenDependencyBundles
+    {
+        ExportBundleEntries: LoadOrder,
+        DependencyBundleHeaders,
+        DependencyBundleEntries,
+        ..Default::default()
     }
 }
 
@@ -689,6 +762,5 @@ fn Resolve(LegacyHeader: &FLegacyPackageHeader, PackageIndex: FPackageIndex) -> 
 
     Ok(ObjectPath { PackageName, PackageRelativePath })
 }
-
 
 } // impl ObjectPath
