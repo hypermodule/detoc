@@ -8,7 +8,7 @@ use crate::container::FFilePackageStoreEntry;
 use crate::conversion::FSerializedAssetBundle;
 use crate::io::BinaryReader;
 use crate::legacy::{EPackageFlags, FLegacyPackageHeader};
-use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, ExternalPackageDependency};
+use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, ExternalPackageDependency, FExternalDependencyArc};
 use crate::zen::{FBulkDataMapEntry, FDependencyBundleEntry, FDependencyBundleHeader, FPackageImportReference};
 use crate::zen::{FExportBundleEntry, FExportBundleHeader, FExportMapEntry, FInternalDependencyArc};
 use crate::zen::{FPackageObjectIndex, FZenPackageHeader, FZenPackageSummary, FZenPackageVersioningInfo};
@@ -440,7 +440,7 @@ fn BuildDependencyBundles(
     }
     else // < UE 5.3
     {
-        todo!() // TODO: BuildDependencyBundlesOld
+        BuildDependencyBundlesOld(ImportTable, ExportMap, LoadOrder, &ExportDependencies)
     }
 }
 
@@ -516,6 +516,179 @@ fn BuildDependencyBundlesNew(
         ..Default::default()
     }
 }
+
+fn BuildDependencyBundlesOld(
+    ImportTable: &ZenImportTable,
+    ExportMap: &[FExportMapEntry],
+    LoadOrder: Vec<FExportBundleEntry>,
+    ExportDependencies: &HashMap<DependencyGraphNode, Vec<DependencyGraphNode>>,
+) -> Result<ZenDependencyBundles>
+{
+    let mut ExportBundleHeaders = Vec::new();
+    let mut ExportToBundle = HashMap::with_capacity(LoadOrder.len());
+
+    let mut CurrentBundleIndex: Option<usize> = None;
+    let mut CurrentOffset: u64 = 0;
+
+    // Partition LoadOrder into export bundles
+    for (EntryIndex, Entry) in LoadOrder.iter().enumerate()
+    {
+        let BundleIndex = match CurrentBundleIndex
+        {
+            Some(Index) => Index,
+            None =>
+            {
+                let NewIndex = ExportBundleHeaders.len();
+
+                ExportBundleHeaders.push(FExportBundleHeader
+                {
+                    SerialOffset: CurrentOffset,
+                    FirstEntryIndex: EntryIndex as u32,
+                    EntryCount: 0,
+                });
+
+                CurrentBundleIndex = Some(NewIndex);
+                NewIndex
+            }
+        };
+
+        let Node = DependencyGraphNode
+        {
+            PackageIndex: FPackageIndex::Export(Entry.LocalExportIndex),
+            CommandType: Entry.CommandType,
+        };
+
+        ExportToBundle.insert(Node, BundleIndex as i32);
+        ExportBundleHeaders[BundleIndex].EntryCount += 1;
+
+        let Export = &ExportMap[Entry.LocalExportIndex as usize];
+
+        if Entry.CommandType == EExportCommandType::Serialize
+        {
+            CurrentOffset += Export.CookedSerialSize;
+        }
+
+        // Export bundles close at a public export
+        if Export.IsPublicExport()
+        {
+            CurrentBundleIndex = None;
+        }
+    }
+
+    let mut ArcBuilder = DependencyArcBuilder::New(ImportTable, &ExportToBundle);
+
+    for ExportIndex in 0..ExportMap.len()
+    {
+        let PackageIndex = FPackageIndex::Export(ExportIndex as u32);
+
+        for CommandType in [EExportCommandType::Create, EExportCommandType::Serialize]
+        {
+            let Node = DependencyGraphNode { PackageIndex, CommandType };
+            let ToBundleIndex = ExportToBundle[&Node];
+
+            if let Some(Deps) = ExportDependencies.get(&Node)
+            {
+                for &Dep in Deps
+                {
+                    ArcBuilder.AddArc(ToBundleIndex, Dep)?;
+                }
+            }
+        }
+    }
+
+    let (InternalDependencyArcs, ExternalPackageDependencies) = ArcBuilder.Finish();
+
+    Ok(ZenDependencyBundles
+    {
+        ExportBundleHeaders,
+        ExportBundleEntries: LoadOrder,
+        InternalDependencyArcs,
+        ExternalPackageDependencies,
+        ..Default::default()
+    })
+}
+
+struct DependencyArcBuilder<'a>
+{
+    ImportTable: &'a ZenImportTable,
+    ExportToBundle: &'a HashMap<DependencyGraphNode, i32>,
+    InternalArcs: Vec<FInternalDependencyArc>,
+    SeenInternalArcs: HashSet<FInternalDependencyArc>,
+    SeenExternalArcs: HashSet<FExternalDependencyArc>,
+    ExternalDeps: Vec<ExternalPackageDependency>,
+}
+
+impl<'a> DependencyArcBuilder<'a>
+{
+
+fn New(ImportTable: &'a ZenImportTable, ExportToBundle: &'a HashMap<DependencyGraphNode, i32>) -> Self
+{
+    let ExternalDeps = ImportTable.ImportedPackages
+        .iter()
+        .map(|&PackageId| ExternalPackageDependency::New(PackageId, Vec::new()))
+        .collect();
+
+    Self
+    {
+        ImportTable,
+        ExportToBundle,
+        InternalArcs: Vec::new(),
+        SeenInternalArcs: HashSet::new(),
+        SeenExternalArcs: HashSet::new(),
+        ExternalDeps,
+    }
+}
+
+fn AddArc(&mut self, ToBundleIndex: i32, DepNode: DependencyGraphNode) -> Result<()>
+{
+    match DepNode.PackageIndex
+    {
+        FPackageIndex::Export(_) => Ok(self.AddInternalArc(ToBundleIndex, DepNode)),
+        FPackageIndex::Import(ImportIndex) => self.AddExternalArc(ToBundleIndex, ImportIndex, DepNode.CommandType),
+        FPackageIndex::Null => Ok(()),
+    }
+}
+
+fn Finish(self) -> (Vec<FInternalDependencyArc>, Vec<ExternalPackageDependency>)
+{
+    (self.InternalArcs, self.ExternalDeps)
+}
+
+fn AddInternalArc(&mut self, ToBundleIndex: i32, DepNode: DependencyGraphNode)
+{
+    let FromBundleIndex = self.ExportToBundle[&DepNode];
+
+    if FromBundleIndex != ToBundleIndex
+    {
+        let Arc = FInternalDependencyArc::New(FromBundleIndex, ToBundleIndex);
+
+        if self.SeenInternalArcs.insert(Arc)
+        {
+            self.InternalArcs.push(Arc);
+        }
+    }
+}
+
+fn AddExternalArc(&mut self, ToBundleIndex: i32, ImportIndex: u32, CommandType: EExportCommandType) -> Result<()>
+{
+    let ObjectIndex = self.ImportTable.ImportMap.get(ImportIndex as usize).copied()
+        .with_context(|| format!("Import index {} out of bounds", ImportIndex))?;
+
+    if let Some(ImportRef) = ObjectIndex.ToPackageImportRef()
+    {
+        let Arc = FExternalDependencyArc::New(ImportIndex as i32, CommandType, ToBundleIndex);
+
+        if self.SeenExternalArcs.insert(Arc)
+        {
+            let PackageIndex = ImportRef.ImportedPackageIndex() as usize;
+            self.ExternalDeps[PackageIndex].ExternalDependencyArcs.push(Arc);
+        }
+    }
+
+    Ok(())
+}
+
+} // impl<'a> DependencyArcBuilder<'a>
 
 // Topological sort with Kahn's algorithm
 fn SortExportLoadOrder(

@@ -906,6 +906,11 @@ pub struct FInternalDependencyArc
 impl FInternalDependencyArc
 {
 
+pub fn New(FromExportBundleIndex: i32, ToExportBundleIndex: i32) -> Self
+{
+    Self { FromExportBundleIndex, ToExportBundleIndex }
+}
+
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
     let FromExportBundleIndex = Ar.ReadI32()?;
@@ -938,6 +943,11 @@ pub struct FExternalDependencyArc
 
 impl FExternalDependencyArc
 {
+
+pub fn New(FromImportIndex: i32, FromCommandType: EExportCommandType, ToExportBundleIndex: i32) -> Self
+{
+    Self { FromImportIndex, FromCommandType, ToExportBundleIndex }
+}
 
 pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 {
