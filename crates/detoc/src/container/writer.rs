@@ -1,7 +1,6 @@
 use std::path::Path;
 use anyhow::{Context, Result};
-use blake3::Hasher as Blake3;
-use crate::io::FileWriter;
+use crate::io::{AesKey, FileWriter};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::toc::{FIoOffsetAndLength, FIoStoreTocCompressedBlockEntry, FIoStoreTocEntryMeta};
 use crate::toc::{FIoStoreTocEntryMetaFlags, FIoStoreTocResource};
@@ -53,13 +52,18 @@ pub fn WriteChunk(&mut self, ChunkId: FIoChunkId, Data: &[u8], Path: Option<&str
     let StartBlock: u64 = self.Toc.CompressionBlocks.len().try_into()?;
     let CompressionBlockSize = self.Toc.CompressionBlockSize;
 
-    let mut Hasher = Blake3::new();
-
-    let mut Offset = self.CasAr.Position();
     for Block in Data.chunks(CompressionBlockSize as usize)
     {
+        let Offset = self.CasAr.Position();
+
         self.CasAr.WriteBytes(Block)?;
-        Hasher.update(Block);
+
+        let PaddingSize = Block.len().next_multiple_of(AesKey::BLOCK_SIZE) - Block.len();
+        if PaddingSize > 0
+        {
+            let Zeros = [0u8; AesKey::BLOCK_SIZE];
+            self.CasAr.WriteBytes(&Zeros[..PaddingSize])?;
+        }
 
         // TODO: Hardcoding no compression for now
         let CompressedSize: u32 = Block.len().try_into()?;
@@ -70,12 +74,9 @@ pub fn WriteChunk(&mut self, ChunkId: FIoChunkId, Data: &[u8], Path: Option<&str
             FIoStoreTocCompressedBlockEntry::New(Offset, CompressedSize, UncompressedSize, CompressionMethodIndex);
 
         self.Toc.CompressionBlocks.push(CompressionBlock);
-
-        Offset += CompressedSize as u64;
     }
 
-    let Hash = Hasher.finalize();
-
+    let Hash = blake3::hash(Data);
     let Meta = FIoStoreTocEntryMeta::New(FIoChunkHash::FromBlake3(Hash.as_bytes()), FIoStoreTocEntryMetaFlags::empty());
     let OffsetAndLength = FIoOffsetAndLength::New(StartBlock * CompressionBlockSize as u64, Data.len() as u64);
 

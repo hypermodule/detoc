@@ -8,6 +8,8 @@ pub struct AesKey(Aes256Dec);
 impl AesKey
 {
 
+pub const BLOCK_SIZE: usize = 16;
+    
 pub fn FromHexString(HexString: &str) -> Result<AesKey>
 {
     let HexDigits = HexString
@@ -23,7 +25,7 @@ pub fn FromHexString(HexString: &str) -> Result<AesKey>
 
 pub fn Decrypt(&self, Buffer: &mut [u8])
 {
-    let (Blocks, _) = Buffer.as_chunks_mut::<16>();
+    let (Blocks, _) = Buffer.as_chunks_mut::<{Self::BLOCK_SIZE}>();
 
     for Block in Blocks
     {

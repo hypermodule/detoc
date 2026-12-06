@@ -6,8 +6,8 @@ use crate::common::{FPackageFileVersion, FPackageId, FPackageIndex};
 use crate::common::hashing::CityHashUtf16IgnoreAsciiCase;
 use crate::container::FFilePackageStoreEntry;
 use crate::conversion::FSerializedAssetBundle;
-use crate::io::BinaryReader;
-use crate::legacy::{EPackageFlags, FLegacyPackageHeader};
+use crate::io::{BinaryReader, BinaryWriter};
+use crate::legacy::{EPackageFlags, FLegacyPackageFileSummary, FLegacyPackageHeader};
 use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, ExternalPackageDependency, FExternalDependencyArc};
 use crate::zen::{FBulkDataMapEntry, FDependencyBundleEntry, FDependencyBundleHeader, FPackageImportReference};
 use crate::zen::{FExportBundleEntry, FExportBundleHeader, FExportMapEntry, FInternalDependencyArc};
@@ -791,10 +791,34 @@ SerializeZenPackage
 fn SerializeZenPackage(
     LegacyHeader: &FLegacyPackageHeader,
     ZenHeader: &FZenPackageHeader,
-    PackageData: &[u8],
+    Uexp: &[u8],
 ) -> Result<ConvertedZenPackage>
 {
-    todo!()
+    let mut Writer = BinaryWriter::New();
+    let mut StoreEntry = FFilePackageStoreEntry::default();
+    ZenHeader.Write(&mut Writer, ZenHeader.ContainerHeaderVersion, &mut StoreEntry)?;
+
+    if ZenHeader.ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo // >= UE 5.3
+    {
+        Writer.WriteBytes(Uexp)?;
+    }
+    else // < UE 5.3
+    {
+        WriteExportsInBundleOrder(&mut Writer, LegacyHeader, ZenHeader, Uexp)?;
+    }
+
+    let PackageName = LegacyHeader.Summary.PackageName.clone();
+    let PackageId = FPackageId::FromName(&PackageName);
+    let SourcePackageName = StripLocalization(&PackageName);
+
+    Ok(ConvertedZenPackage
+    {
+        PackageId,
+        PackageName,
+        StoreEntry,
+        PackageData: Writer.IntoBytes(),
+        SourcePackageName,
+    })
 }
 
 // /Game/L10N/<Culture>/<Rest> -> /Game/<Rest>
@@ -812,6 +836,56 @@ fn StripLocalization(PackageName: &str) -> Option<String>
     }
 
     Some(format!("/{}/{}", Parts[0], Parts[3]))
+}
+
+fn WriteExportsInBundleOrder(
+    Writer: &mut BinaryWriter,
+    LegacyHeader: &FLegacyPackageHeader,
+    ZenHeader: &FZenPackageHeader,
+    Uexp: &[u8]
+) -> Result<()>
+{
+    let mut CurrentOffset: u64 = 0;
+    let mut MaxEndOffset: usize = 0;
+
+    for BundleHeader in &ZenHeader.ExportBundleHeaders
+    {
+        ensure!(BundleHeader.SerialOffset == CurrentOffset);
+
+        let First = BundleHeader.FirstEntryIndex as usize;
+        let Last = First + BundleHeader.EntryCount as usize;
+        ensure!(Last <= ZenHeader.ExportBundleEntries.len());
+
+        for Entry in &ZenHeader.ExportBundleEntries[First..Last]
+        {
+            if Entry.CommandType != EExportCommandType::Serialize
+            {
+                continue;
+            }
+
+            let Export = &LegacyHeader.Exports[Entry.LocalExportIndex as usize];
+            let ExportStart = usize::try_from(Export.SerialOffset)?;
+            let ExportSize = usize::try_from(Export.SerialSize)?;
+            let ExportEnd = ExportStart.checked_add(ExportSize).context("Export end offset overflow")?;
+            ensure!(ExportEnd <= Uexp.len());
+
+            Writer.WriteBytes(&Uexp[ExportStart..ExportEnd])?;
+            MaxEndOffset = MaxEndOffset.max(ExportEnd);
+            CurrentOffset += ExportSize as u64;
+        }
+    }
+
+    // Preserve any trailing data other than legacy magic
+    let ExtraData = &Uexp[MaxEndOffset..]
+        .strip_suffix(&FLegacyPackageFileSummary::MAGIC.to_le_bytes())
+        .unwrap_or(&Uexp[MaxEndOffset..]);
+
+    if !ExtraData.is_empty()
+    {
+        Writer.WriteBytes(ExtraData)?;
+    }
+
+    Ok(())
 }
 
 /*
