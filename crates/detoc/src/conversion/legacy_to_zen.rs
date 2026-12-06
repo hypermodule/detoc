@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use anyhow::{ensure, Context, Result};
 use crate::common::{EIoContainerHeaderVersion, EMappedNameType, EZenPackageVersion, FNameMap};
 use crate::common::{FPackageFileVersion, FPackageId, FPackageIndex};
@@ -7,7 +8,8 @@ use crate::container::FFilePackageStoreEntry;
 use crate::conversion::FSerializedAssetBundle;
 use crate::io::BinaryReader;
 use crate::legacy::{EPackageFlags, FLegacyPackageHeader};
-use crate::zen::{EExportFilterFlags, EObjectFlags, ExternalPackageDependency, FBulkDataMapEntry, FDependencyBundleEntry, FDependencyBundleHeader, FPackageImportReference};
+use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, ExternalPackageDependency};
+use crate::zen::{FBulkDataMapEntry, FDependencyBundleEntry, FDependencyBundleHeader, FPackageImportReference};
 use crate::zen::{FExportBundleEntry, FExportBundleHeader, FExportMapEntry, FInternalDependencyArc};
 use crate::zen::{FPackageObjectIndex, FZenPackageHeader, FZenPackageSummary, FZenPackageVersioningInfo};
 
@@ -54,8 +56,7 @@ fn BuildZenHeader(
 
     let Bundles = BuildDependencyBundles(
         LegacyHeader,
-        &ImportTable.ImportMap,
-        &ImportTable.ImportedPackages,
+        &ImportTable,
         &ExportMap,
         ContainerHeaderVersion,
     )?;
@@ -347,18 +348,7 @@ BuildDependencyBundles
 ================
 */
 
-fn BuildDependencyBundles(
-    LegacyHeader: &FLegacyPackageHeader,
-    ImportMap: &[FPackageObjectIndex],
-    ImportedPackages: &[FPackageId],
-    ExportMap: &[FExportMapEntry],
-    ContainerHeaderVersion: EIoContainerHeaderVersion,
-) -> Result<ZenDependencyBundles>
-{
-    todo!()
-}
-
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct ZenDependencyBundles
 {
     ExportBundleHeaders: Vec<FExportBundleHeader>,
@@ -367,6 +357,183 @@ struct ZenDependencyBundles
     DependencyBundleEntries: Vec<FDependencyBundleEntry>,
     InternalDependencyArcs: Vec<FInternalDependencyArc>,
     ExternalPackageDependencies: Vec<ExternalPackageDependency>,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+struct DependencyGraphNode
+{
+    PackageIndex: FPackageIndex,
+    CommandType: EExportCommandType,
+}
+
+fn BuildDependencyBundles(
+    LegacyHeader: &FLegacyPackageHeader,
+    ImportTable: &ZenImportTable,
+    ExportMap: &[FExportMapEntry],
+    ContainerHeaderVersion: EIoContainerHeaderVersion,
+) -> Result<ZenDependencyBundles>
+{
+    let ExportCount = LegacyHeader.Exports.len();
+    let mut ExportDependencies = HashMap::with_capacity(ExportCount * 2);
+
+    for (ExportIndex, Export) in LegacyHeader.Exports.iter().enumerate()
+    {
+        let PackageIndex = FPackageIndex::Export(ExportIndex as u32);
+        let CreateNode = DependencyGraphNode { PackageIndex, CommandType: EExportCommandType::Create };
+        let SerializeNode = DependencyGraphNode { PackageIndex, CommandType: EExportCommandType::Serialize };
+
+        let mut CreateDeps = Vec::new();
+        let mut SerializeDeps = Vec::new();
+
+        // Export's Serialize has a dependency on its own Create
+        SerializeDeps.push(CreateNode);
+
+        if Export.FirstExportDependencyIndex != -1
+        {
+            let Base = usize::try_from(Export.FirstExportDependencyIndex)?;
+            let Sbs = usize::try_from(Export.SerializeBeforeSerializeDependencies)?;
+            let Cbs = usize::try_from(Export.CreateBeforeSerializeDependencies)?;
+            let Sbc = usize::try_from(Export.SerializeBeforeCreateDependencies)?;
+            let Cbc = usize::try_from(Export.CreateBeforeCreateDependencies)?;
+
+            let Total = Base + Sbs + Cbs + Sbc + Cbc;
+            ensure!(
+                Total <= LegacyHeader.PreloadDependencies.len(),
+                "Export {} PreloadDependencies range ({}..{}) out of bounds ({})",
+                ExportIndex, Base, Total, LegacyHeader.PreloadDependencies.len()
+            );
+
+            // 1. CreateBeforeCreate -> CreateDeps
+            for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs + Cbs + Sbc..Base + Sbs + Cbs + Sbc + Cbc]
+            {
+                CreateDeps.push(DependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Create });
+            }
+
+            // 2. SerializeBeforeCreate -> CreateDeps
+            for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs + Cbs..Base + Sbs + Cbs + Sbc]
+            {
+                CreateDeps.push(DependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Serialize });
+            }
+
+            // 3. CreateBeforeSerialize -> SerializeDeps
+            for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs..Base + Sbs + Cbs]
+            {
+                SerializeDeps.push(DependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Create });
+            }
+
+            // 4. SerializeBeforeSerialize -> SerializeDeps
+            for &Dep in &LegacyHeader.PreloadDependencies[Base..Base + Sbs]
+            {
+                SerializeDeps.push(DependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Serialize });
+            }
+        }
+
+        ExportDependencies.insert(CreateNode, CreateDeps);
+        ExportDependencies.insert(SerializeNode, SerializeDeps);
+    }
+
+    let LoadOrder = SortExportLoadOrder(ExportMap, &ExportDependencies)?;
+
+    if ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo
+    {
+        todo!() // TODO: BuildDependencyBundlesNew
+    }
+    else
+    {
+        todo!() // TODO: BuildDependencyBundlesLegacy
+    }
+}
+
+// Topological sort with Kahn's algorithm
+fn SortExportLoadOrder(
+    ExportMap: &[FExportMapEntry],
+    ExportDependencies: &HashMap<DependencyGraphNode, Vec<DependencyGraphNode>>,
+) -> Result<Vec<FExportBundleEntry>>
+{
+    #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    struct HeapKey
+    {                                             // Ord for max heap:
+        bIsPublicExport: bool,                    // 1. Public export (true) before non-public (false)
+        CommandType: Reverse<EExportCommandType>, // 2. Create (0) before Serialize (1)
+        ExportIndex: Reverse<u32>,                // 3. Lower ExportIndex first
+    }
+
+    let MakeKey = |ExportIndex: u32, CommandType: EExportCommandType| -> Result<HeapKey>
+    {
+        let Entry = ExportMap.get(ExportIndex as usize)
+            .with_context(|| format!("PreloadDependency export index {} out of bounds", ExportIndex))?;
+
+        Ok(HeapKey
+        {
+            bIsPublicExport: Entry.IsPublicExport(),
+            CommandType: Reverse(CommandType),
+            ExportIndex: Reverse(ExportIndex),
+        })
+    };
+
+    let NodeCount = ExportMap.len() * 2;
+
+    let mut DependencyToDependants: HashMap<HeapKey, Vec<HeapKey>> = HashMap::with_capacity(NodeCount);
+    let mut IncomingCount: HashMap<HeapKey, usize> = HashMap::with_capacity(NodeCount);
+    for (Dependant, Deps) in ExportDependencies
+    {
+        let FPackageIndex::Export(DependantIndex) = Dependant.PackageIndex else { continue; };
+        let DependantKey = MakeKey(DependantIndex, Dependant.CommandType)?;
+
+        for &Dep in Deps
+        {
+            let FPackageIndex::Export(DepIndex) = Dep.PackageIndex else { continue; };
+            let DepKey = MakeKey(DepIndex, Dep.CommandType)?;
+
+            DependencyToDependants.entry(DepKey).or_default().push(DependantKey);
+            *IncomingCount.entry(DependantKey).or_default() += 1;
+        }
+    }
+
+    let mut Ready = BinaryHeap::with_capacity(NodeCount);
+    for ExportIndex in 0..ExportMap.len() as u32
+    {
+        for CommandType in [EExportCommandType::Create, EExportCommandType::Serialize]
+        {
+            let Key = MakeKey(ExportIndex, CommandType)?;
+
+            if !IncomingCount.contains_key(&Key)
+            {
+                Ready.push(Key);
+            }
+        }
+    }
+
+    let mut LoadOrder = Vec::with_capacity(NodeCount);
+    while let Some(Current) = Ready.pop()
+    {
+        LoadOrder.push(FExportBundleEntry
+        {
+            LocalExportIndex: Current.ExportIndex.0,
+            CommandType: Current.CommandType.0,
+        });
+
+        if let Some(Dependants) = DependencyToDependants.get(&Current)
+        {
+            for &Dependant in Dependants
+            {
+                let Count = IncomingCount.get_mut(&Dependant).unwrap();
+                *Count -= 1;
+
+                if *Count == 0
+                {
+                    Ready.push(Dependant);
+                }
+            }
+        }
+    }
+
+    ensure!(
+        LoadOrder.len() == NodeCount,
+        "Failed to sort exports in load order due to circular preload dependencies"
+    );
+
+    Ok(LoadOrder)
 }
 
 /*
