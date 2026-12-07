@@ -20,6 +20,11 @@ pub fn IntoBytes(self) -> Vec<u8>
     self.Stream.into_inner()
 }
 
+pub fn AsBytes(&self) -> &[u8]
+{
+    self.Stream.get_ref()
+}
+
 pub fn Position(&self) -> u64
 {
     self.Stream.position()
