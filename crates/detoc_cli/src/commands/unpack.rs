@@ -5,15 +5,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use anyhow::{bail, Result, ensure, Context};
 use clap::{Args, ValueEnum};
-use clap::builder::{PossibleValuesParser, TypedValueParser};
 use rayon::prelude::*;
 use indicatif::{ProgressBar, ProgressStyle};
-use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
-use detoc::container::{ContainerOptions, FIoStoreEnvironment};
-use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
 use detoc::io::AesKey;
-
-const ENGINE_VERSIONS: [&str; 8] = ["UE5_0", "UE5_1", "UE5_2", "UE5_3", "UE5_4", "UE5_5", "UE5_6", "UE5_7"];
+use detoc::container::{ContainerOptions, FIoStoreEnvironment};
+use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
+use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
+use crate::common::EngineVersionParser;
 
 #[derive(Debug, Args)]
 pub struct UnpackArgs
@@ -26,7 +24,7 @@ pub struct UnpackArgs
         long = "version",
         ignore_case = true,
         required_if_eq("Format", "legacy"),
-        value_parser = PossibleValuesParser::new(ENGINE_VERSIONS).try_map(|Val| EngineVersion::FromString(&Val))
+        value_parser = EngineVersionParser()
     )]
     pub Version: Option<EngineVersion>,
 

@@ -1,6 +1,7 @@
 #![allow(non_snake_case, non_upper_case_globals)]
 
 mod commands;
+mod common;
 
 use std::collections::HashMap;
 use std::io::{self, BufWriter, Write};
