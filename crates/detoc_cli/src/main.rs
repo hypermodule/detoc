@@ -38,13 +38,17 @@ pub enum Command
     #[command(name = "list")]
     List(commands::list::ListArgs),
 
-    /// Extract assets from directory of .utoc files
+    /// Extract assets from directory of .utoc + .ucas files
     #[command(name = "unpack")]
     Unpack(commands::unpack::UnpackArgs),
 
-    /// Extract chunk from .utoc (or directory of .utoc files)
+    /// Extract chunk from .utoc + .ucas (or directory of such files)
     #[command(name = "chunk")]
     Chunk(commands::chunk::ChunkArgs),
+
+    /// Pack assets into a .utoc + .ucas container
+    #[command(name = "pack")]
+    Pack(commands::pack::PackArgs),
 }
 
 fn main() -> Result<()>
@@ -74,6 +78,10 @@ fn main() -> Result<()>
         Command::Chunk(ChunkArgs) =>
         {
             commands::chunk::Run(&ChunkArgs, AesKeys)?;
+        }
+        Command::Pack(PackArgs) =>
+        {
+            commands::pack::Run(&PackArgs)?;
         }
     }
 

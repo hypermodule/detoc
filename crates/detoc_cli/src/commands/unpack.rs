@@ -1,4 +1,3 @@
-use std::fs;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -6,6 +5,7 @@ use std::time::Duration;
 use anyhow::{bail, Result, ensure, Context};
 use clap::{Args, ValueEnum};
 use rayon::prelude::*;
+use fs_err as fs;
 use indicatif::{ProgressBar, ProgressStyle};
 use detoc::io::AesKey;
 use detoc::container::{ContainerOptions, FIoStoreEnvironment};
@@ -89,12 +89,10 @@ pub fn Run(Args: &UnpackArgs, AesKeys: HashMap<FGuid, AesKey>) -> Result<()>
 
         if !Args.bDryRun
         {
-            fs::create_dir_all(&Args.Output)
-                .with_context(|| format!("Failed to create directory {}", &Args.Output.display()))?;
+            fs::create_dir_all(&Args.Output)?;
 
             let ScriptObjectsPath = Args.Output.join("scriptobjects.bin");
-            fs::write(&ScriptObjectsPath, ScriptObjectsBytes)
-                .with_context(|| format!("Failed to write '{}'", ScriptObjectsPath.display()))?;
+            fs::write(&ScriptObjectsPath, ScriptObjectsBytes)?;
         }
     }
 
@@ -196,12 +194,10 @@ fn UnpackZenTarget(Args: &UnpackArgs, Env: &FIoStoreEnvironment, Target: &Unpack
 
         if let Some(Parent) = OutPath.parent()
         {
-            fs::create_dir_all(Parent)
-                .with_context(|| format!("Failed to create directory {}", Parent.display()))?;
+            fs::create_dir_all(Parent)?;
         }
 
-        fs::write(&OutPath, Bytes)
-            .with_context(|| format!("Failed to write '{}'", OutPath.display()))?;
+        fs::write(&OutPath, Bytes)?;
     }
 
     Ok(())
@@ -224,36 +220,30 @@ fn WriteAssetBundle(UassetPath: &Path, Bundle: &FSerializedAssetBundle) -> Resul
 {
     if let Some(Parent) = UassetPath.parent()
     {
-        fs::create_dir_all(Parent)
-            .with_context(|| format!("Failed to create directory {}", Parent.display()))?;
+        fs::create_dir_all(Parent)?;
     }
 
-    fs::write(UassetPath, &Bundle.Uasset)
-        .with_context(|| format!("Failed to write '{}'", UassetPath.display()))?;
+    fs::write(UassetPath, &Bundle.Uasset)?;
 
     let UexpPath = UassetPath.with_extension("uexp");
-    fs::write(&UexpPath, &Bundle.Uexp)
-        .with_context(|| format!("Failed to write '{}'", UexpPath.display()))?;
+    fs::write(&UexpPath, &Bundle.Uexp)?;
 
     if let Some(Ubulk) = &Bundle.Ubulk
     {
         let UbulkPath = UassetPath.with_extension("ubulk");
-        fs::write(&UbulkPath, Ubulk)
-            .with_context(|| format!("Failed to write '{}'", UbulkPath.display()))?;
+        fs::write(&UbulkPath, Ubulk)?;
     }
 
     if let Some(Uptnl) = &Bundle.Uptnl
     {
         let UptnlPath = UassetPath.with_extension("uptnl");
-        fs::write(&UptnlPath, Uptnl)
-            .with_context(|| format!("Failed to write '{}'", UptnlPath.display()))?;
+        fs::write(&UptnlPath, Uptnl)?;
     }
 
     if let Some(Mubulk) = &Bundle.Mubulk
     {
         let MubulkPath = UassetPath.with_extension("m.ubulk");
-        fs::write(&MubulkPath, Mubulk)
-            .with_context(|| format!("Failed to write '{}'", MubulkPath.display()))?;
+        fs::write(&MubulkPath, Mubulk)?;
     }
 
     Ok(())
