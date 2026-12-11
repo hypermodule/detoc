@@ -1,6 +1,6 @@
 use std::path::Path;
 use anyhow::{Context, Result};
-use crate::io::{AesKey, FileWriter};
+use crate::io::{FAesKey, FileWriter};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::toc::{FIoOffsetAndLength, FIoStoreTocCompressedBlockEntry, FIoStoreTocEntryMeta};
 use crate::toc::{FIoStoreTocEntryMetaFlags, FIoStoreTocResource};
@@ -58,10 +58,10 @@ pub fn WriteChunk(&mut self, ChunkId: FIoChunkId, Data: &[u8], Path: Option<&str
 
         self.CasAr.WriteBytes(Block)?;
 
-        let PaddingSize = Block.len().next_multiple_of(AesKey::BLOCK_SIZE) - Block.len();
+        let PaddingSize = Block.len().next_multiple_of(FAesKey::BLOCK_SIZE) - Block.len();
         if PaddingSize > 0
         {
-            let Zeros = [0u8; AesKey::BLOCK_SIZE];
+            let Zeros = [0u8; FAesKey::BLOCK_SIZE];
             self.CasAr.WriteBytes(&Zeros[..PaddingSize])?;
         }
 

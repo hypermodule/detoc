@@ -6,9 +6,9 @@ use crate::common::{FPackageFileVersion, FPackageId, FPackageIndex};
 use crate::common::hashing::CityHashUtf16IgnoreAsciiCase;
 use crate::container::FFilePackageStoreEntry;
 use crate::conversion::FSerializedAssetBundle;
-use crate::io::{BinaryReader, BinaryWriter};
+use crate::io::{FBinaryReader, FBinaryWriter};
 use crate::legacy::{EPackageFlags, FLegacyPackageFileSummary, FLegacyPackageHeader};
-use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, ExternalPackageDependency, FExternalDependencyArc};
+use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, FExternalPackageDependency, FExternalDependencyArc};
 use crate::zen::{FBulkDataMapEntry, FDependencyBundleEntry, FDependencyBundleHeader, FPackageImportReference};
 use crate::zen::{FExportBundleEntry, FExportBundleHeader, FExportMapEntry, FInternalDependencyArc};
 use crate::zen::{FPackageObjectIndex, FZenPackageHeader, FZenPackageSummary, FZenPackageVersioningInfo};
@@ -23,9 +23,9 @@ pub fn ConvertLegacyToZen(
     Bundle: &FSerializedAssetBundle,
     ContainerHeaderVersion: EIoContainerHeaderVersion,
     PackageFileVersion: FPackageFileVersion
-) -> Result<ConvertedZenPackage>
+) -> Result<FConvertedZenPackage>
 {
-    let mut Reader = BinaryReader::New(&Bundle.Uasset);
+    let mut Reader = FBinaryReader::New(&Bundle.Uasset);
     let LegacyHeader = FLegacyPackageHeader::Read(&mut Reader, PackageFileVersion)
         .context("Failed to read legacy package header")?;
 
@@ -109,7 +109,7 @@ BuildImportTable
 ================
 */
 
-fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<ZenImportTable>
+fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<FZenImportTable>
 {
     let mut ImportMap: Vec<FPackageObjectIndex> = Vec::with_capacity(LegacyHeader.Imports.len());
     let mut ImportedPublicExportHashes: Vec<u64> = Vec::new();
@@ -120,7 +120,7 @@ fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<ZenImportTabl
 
     for (ImportIndex, Import) in LegacyHeader.Imports.iter().enumerate()
     {
-        let ObjectPath = ObjectPath::Resolve(LegacyHeader, FPackageIndex::Import(ImportIndex as u32))?;
+        let ObjectPath = FObjectPath::Resolve(LegacyHeader, FPackageIndex::Import(ImportIndex as u32))?;
 
         // Case 1: /Script/ import -> ScriptImport
         if ObjectPath.PackageName.starts_with("/Script/")
@@ -166,7 +166,7 @@ fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<ZenImportTabl
         ImportMap[ImportIndex] = FPackageObjectIndex::FromPackageImport(ImportRef);
     }
 
-    Ok(ZenImportTable
+    Ok(FZenImportTable
     {
         ImportMap,
         ImportedPackages,
@@ -176,7 +176,7 @@ fn BuildImportTable(LegacyHeader: &FLegacyPackageHeader) -> Result<ZenImportTabl
 }
 
 #[derive(Debug)]
-struct ZenImportTable
+struct FZenImportTable
 {
     ImportMap: Vec<FPackageObjectIndex>,
     ImportedPackages: Vec<FPackageId>,
@@ -184,7 +184,7 @@ struct ZenImportTable
     ImportedPublicExportHashes: Vec<u64>,
 }
 
-impl ZenImportTable
+impl FZenImportTable
 {
 
 fn Resolve(&self, PackageIndex: FPackageIndex) -> Result<FPackageObjectIndex>
@@ -202,7 +202,7 @@ fn Resolve(&self, PackageIndex: FPackageIndex) -> Result<FPackageObjectIndex>
     }
 }
 
-} // impl ZenImportTable
+} // impl FZenImportTable
 
 /*
 ================
@@ -212,7 +212,7 @@ BuildExportMap
 
 fn BuildExportMap(
     LegacyHeader: &FLegacyPackageHeader,
-    ImportTable: &ZenImportTable,
+    ImportTable: &FZenImportTable,
     NameMap: &mut FNameMap
 ) -> Result<Vec<FExportMapEntry>>
 {
@@ -234,7 +234,7 @@ fn BuildExportMap(
         let bIsPublic = (Export.ObjectFlags & EObjectFlags::Public as u32) != 0 || Export.bGeneratePublicHash;
         let PublicExportHash = if bIsPublic
         {
-            let ObjectPath = ObjectPath::Resolve(LegacyHeader, FPackageIndex::Export(ExportIndex as u32))?;
+            let ObjectPath = FObjectPath::Resolve(LegacyHeader, FPackageIndex::Export(ExportIndex as u32))?;
             ObjectPath.PublicExportHash()
         }
         else
@@ -349,18 +349,18 @@ BuildDependencyBundles
 */
 
 #[derive(Debug, Default)]
-struct ZenDependencyBundles
+struct FZenDependencyBundles
 {
     ExportBundleHeaders: Vec<FExportBundleHeader>,
     ExportBundleEntries: Vec<FExportBundleEntry>,
     DependencyBundleHeaders: Vec<FDependencyBundleHeader>,
     DependencyBundleEntries: Vec<FDependencyBundleEntry>,
     InternalDependencyArcs: Vec<FInternalDependencyArc>,
-    ExternalPackageDependencies: Vec<ExternalPackageDependency>,
+    ExternalPackageDependencies: Vec<FExternalPackageDependency>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-struct DependencyGraphNode
+struct FDependencyGraphNode
 {
     PackageIndex: FPackageIndex,
     CommandType: EExportCommandType,
@@ -368,10 +368,10 @@ struct DependencyGraphNode
 
 fn BuildDependencyBundles(
     LegacyHeader: &FLegacyPackageHeader,
-    ImportTable: &ZenImportTable,
+    ImportTable: &FZenImportTable,
     ExportMap: &[FExportMapEntry],
     ContainerHeaderVersion: EIoContainerHeaderVersion,
-) -> Result<ZenDependencyBundles>
+) -> Result<FZenDependencyBundles>
 {
     let ExportCount = LegacyHeader.Exports.len();
     let mut ExportDependencies = HashMap::with_capacity(ExportCount * 2);
@@ -379,8 +379,8 @@ fn BuildDependencyBundles(
     for (ExportIndex, Export) in LegacyHeader.Exports.iter().enumerate()
     {
         let PackageIndex = FPackageIndex::Export(ExportIndex as u32);
-        let CreateNode = DependencyGraphNode { PackageIndex, CommandType: EExportCommandType::Create };
-        let SerializeNode = DependencyGraphNode { PackageIndex, CommandType: EExportCommandType::Serialize };
+        let CreateNode = FDependencyGraphNode { PackageIndex, CommandType: EExportCommandType::Create };
+        let SerializeNode = FDependencyGraphNode { PackageIndex, CommandType: EExportCommandType::Serialize };
 
         let mut CreateDeps = Vec::new();
         let mut SerializeDeps = Vec::new();
@@ -406,25 +406,25 @@ fn BuildDependencyBundles(
             // 1. CreateBeforeCreate -> CreateDeps
             for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs + Cbs + Sbc..Base + Sbs + Cbs + Sbc + Cbc]
             {
-                CreateDeps.push(DependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Create });
+                CreateDeps.push(FDependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Create });
             }
 
             // 2. SerializeBeforeCreate -> CreateDeps
             for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs + Cbs..Base + Sbs + Cbs + Sbc]
             {
-                CreateDeps.push(DependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Serialize });
+                CreateDeps.push(FDependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Serialize });
             }
 
             // 3. CreateBeforeSerialize -> SerializeDeps
             for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs..Base + Sbs + Cbs]
             {
-                SerializeDeps.push(DependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Create });
+                SerializeDeps.push(FDependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Create });
             }
 
             // 4. SerializeBeforeSerialize -> SerializeDeps
             for &Dep in &LegacyHeader.PreloadDependencies[Base..Base + Sbs]
             {
-                SerializeDeps.push(DependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Serialize });
+                SerializeDeps.push(FDependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Serialize });
             }
         }
 
@@ -448,12 +448,12 @@ fn BuildDependencyBundlesNew(
     ExportCount: usize,
     ImportMap: &[FPackageObjectIndex],
     LoadOrder: Vec<FExportBundleEntry>,
-    ExportDependencies: &HashMap<DependencyGraphNode, Vec<DependencyGraphNode>>,
-) -> ZenDependencyBundles
+    ExportDependencies: &HashMap<FDependencyGraphNode, Vec<FDependencyGraphNode>>,
+) -> FZenDependencyBundles
 {
     use EExportCommandType::*;
 
-    let GatherDeps = |Entries: &mut Vec<FDependencyBundleEntry>, ToNode: &DependencyGraphNode, FromCmd: EExportCommandType| -> u32
+    let GatherDeps = |Entries: &mut Vec<FDependencyBundleEntry>, ToNode: &FDependencyGraphNode, FromCmd: EExportCommandType| -> u32
     {
         let StartLen = Entries.len();
 
@@ -489,8 +489,8 @@ fn BuildDependencyBundlesNew(
     for ExportIndex in 0..ExportCount
     {
         let PackageIndex = FPackageIndex::Export(ExportIndex as u32);
-        let CreateNode = DependencyGraphNode { PackageIndex, CommandType: Create };
-        let SerializeNode = DependencyGraphNode { PackageIndex, CommandType: Serialize };
+        let CreateNode = FDependencyGraphNode { PackageIndex, CommandType: Create };
+        let SerializeNode = FDependencyGraphNode { PackageIndex, CommandType: Serialize };
 
         let FirstEntryIndex = DependencyBundleEntries.len() as i32;
         let CreateBeforeCreateDependencies = GatherDeps(&mut DependencyBundleEntries, &CreateNode, Create);
@@ -508,7 +508,7 @@ fn BuildDependencyBundlesNew(
         });
     }
 
-    ZenDependencyBundles
+    FZenDependencyBundles
     {
         ExportBundleEntries: LoadOrder,
         DependencyBundleHeaders,
@@ -518,11 +518,11 @@ fn BuildDependencyBundlesNew(
 }
 
 fn BuildDependencyBundlesOld(
-    ImportTable: &ZenImportTable,
+    ImportTable: &FZenImportTable,
     ExportMap: &[FExportMapEntry],
     LoadOrder: Vec<FExportBundleEntry>,
-    ExportDependencies: &HashMap<DependencyGraphNode, Vec<DependencyGraphNode>>,
-) -> Result<ZenDependencyBundles>
+    ExportDependencies: &HashMap<FDependencyGraphNode, Vec<FDependencyGraphNode>>,
+) -> Result<FZenDependencyBundles>
 {
     let mut ExportBundleHeaders = Vec::new();
     let mut ExportToBundle = HashMap::with_capacity(LoadOrder.len());
@@ -552,7 +552,7 @@ fn BuildDependencyBundlesOld(
             }
         };
 
-        let Node = DependencyGraphNode
+        let Node = FDependencyGraphNode
         {
             PackageIndex: FPackageIndex::Export(Entry.LocalExportIndex),
             CommandType: Entry.CommandType,
@@ -575,7 +575,7 @@ fn BuildDependencyBundlesOld(
         }
     }
 
-    let mut ArcBuilder = DependencyArcBuilder::New(ImportTable, &ExportToBundle);
+    let mut ArcBuilder = FDependencyArcBuilder::New(ImportTable, &ExportToBundle);
 
     for ExportIndex in 0..ExportMap.len()
     {
@@ -583,7 +583,7 @@ fn BuildDependencyBundlesOld(
 
         for CommandType in [EExportCommandType::Create, EExportCommandType::Serialize]
         {
-            let Node = DependencyGraphNode { PackageIndex, CommandType };
+            let Node = FDependencyGraphNode { PackageIndex, CommandType };
             let ToBundleIndex = ExportToBundle[&Node];
 
             if let Some(Deps) = ExportDependencies.get(&Node)
@@ -598,7 +598,7 @@ fn BuildDependencyBundlesOld(
 
     let (InternalDependencyArcs, ExternalPackageDependencies) = ArcBuilder.Finish();
 
-    Ok(ZenDependencyBundles
+    Ok(FZenDependencyBundles
     {
         ExportBundleHeaders,
         ExportBundleEntries: LoadOrder,
@@ -608,24 +608,24 @@ fn BuildDependencyBundlesOld(
     })
 }
 
-struct DependencyArcBuilder<'a>
+struct FDependencyArcBuilder<'a>
 {
-    ImportTable: &'a ZenImportTable,
-    ExportToBundle: &'a HashMap<DependencyGraphNode, i32>,
+    ImportTable: &'a FZenImportTable,
+    ExportToBundle: &'a HashMap<FDependencyGraphNode, i32>,
     InternalArcs: Vec<FInternalDependencyArc>,
     SeenInternalArcs: HashSet<FInternalDependencyArc>,
     SeenExternalArcs: HashSet<FExternalDependencyArc>,
-    ExternalDeps: Vec<ExternalPackageDependency>,
+    ExternalDeps: Vec<FExternalPackageDependency>,
 }
 
-impl<'a> DependencyArcBuilder<'a>
+impl<'a> FDependencyArcBuilder<'a>
 {
 
-fn New(ImportTable: &'a ZenImportTable, ExportToBundle: &'a HashMap<DependencyGraphNode, i32>) -> Self
+fn New(ImportTable: &'a FZenImportTable, ExportToBundle: &'a HashMap<FDependencyGraphNode, i32>) -> Self
 {
     let ExternalDeps = ImportTable.ImportedPackages
         .iter()
-        .map(|&PackageId| ExternalPackageDependency::New(PackageId, Vec::new()))
+        .map(|&PackageId| FExternalPackageDependency::New(PackageId, Vec::new()))
         .collect();
 
     Self
@@ -639,7 +639,7 @@ fn New(ImportTable: &'a ZenImportTable, ExportToBundle: &'a HashMap<DependencyGr
     }
 }
 
-fn AddArc(&mut self, ToBundleIndex: i32, DepNode: DependencyGraphNode) -> Result<()>
+fn AddArc(&mut self, ToBundleIndex: i32, DepNode: FDependencyGraphNode) -> Result<()>
 {
     match DepNode.PackageIndex
     {
@@ -649,12 +649,12 @@ fn AddArc(&mut self, ToBundleIndex: i32, DepNode: DependencyGraphNode) -> Result
     }
 }
 
-fn Finish(self) -> (Vec<FInternalDependencyArc>, Vec<ExternalPackageDependency>)
+fn Finish(self) -> (Vec<FInternalDependencyArc>, Vec<FExternalPackageDependency>)
 {
     (self.InternalArcs, self.ExternalDeps)
 }
 
-fn AddInternalArc(&mut self, ToBundleIndex: i32, DepNode: DependencyGraphNode)
+fn AddInternalArc(&mut self, ToBundleIndex: i32, DepNode: FDependencyGraphNode)
 {
     let FromBundleIndex = self.ExportToBundle[&DepNode];
 
@@ -688,28 +688,28 @@ fn AddExternalArc(&mut self, ToBundleIndex: i32, ImportIndex: u32, CommandType: 
     Ok(())
 }
 
-} // impl<'a> DependencyArcBuilder<'a>
+} // impl<'a> FDependencyArcBuilder<'a>
 
 // Topological sort with Kahn's algorithm
 fn SortExportLoadOrder(
     ExportMap: &[FExportMapEntry],
-    ExportDependencies: &HashMap<DependencyGraphNode, Vec<DependencyGraphNode>>,
+    ExportDependencies: &HashMap<FDependencyGraphNode, Vec<FDependencyGraphNode>>,
 ) -> Result<Vec<FExportBundleEntry>>
 {
     #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-    struct HeapKey
+    struct FHeapKey
     {                                             // Ord for max heap:
         bIsPublicExport: bool,                    // 1. Public export (true) before non-public (false)
         CommandType: Reverse<EExportCommandType>, // 2. Create (0) before Serialize (1)
         ExportIndex: Reverse<u32>,                // 3. Lower ExportIndex first
     }
 
-    let MakeKey = |ExportIndex: u32, CommandType: EExportCommandType| -> Result<HeapKey>
+    let MakeKey = |ExportIndex: u32, CommandType: EExportCommandType| -> Result<FHeapKey>
     {
         let Entry = ExportMap.get(ExportIndex as usize)
             .with_context(|| format!("PreloadDependency export index {} out of bounds", ExportIndex))?;
 
-        Ok(HeapKey
+        Ok(FHeapKey
         {
             bIsPublicExport: Entry.IsPublicExport(),
             CommandType: Reverse(CommandType),
@@ -719,8 +719,8 @@ fn SortExportLoadOrder(
 
     let NodeCount = ExportMap.len() * 2;
 
-    let mut DependencyToDependants: HashMap<HeapKey, Vec<HeapKey>> = HashMap::with_capacity(NodeCount);
-    let mut IncomingCount: HashMap<HeapKey, usize> = HashMap::with_capacity(NodeCount);
+    let mut DependencyToDependants: HashMap<FHeapKey, Vec<FHeapKey>> = HashMap::with_capacity(NodeCount);
+    let mut IncomingCount: HashMap<FHeapKey, usize> = HashMap::with_capacity(NodeCount);
     for (Dependant, Deps) in ExportDependencies
     {
         let FPackageIndex::Export(DependantIndex) = Dependant.PackageIndex else { continue; };
@@ -792,9 +792,9 @@ fn SerializeZenPackage(
     LegacyHeader: &FLegacyPackageHeader,
     ZenHeader: &FZenPackageHeader,
     Uexp: &[u8],
-) -> Result<ConvertedZenPackage>
+) -> Result<FConvertedZenPackage>
 {
-    let mut Writer = BinaryWriter::New();
+    let mut Writer = FBinaryWriter::New();
     let mut StoreEntry = FFilePackageStoreEntry::default();
     ZenHeader.Write(&mut Writer, ZenHeader.ContainerHeaderVersion, &mut StoreEntry)?;
 
@@ -811,7 +811,7 @@ fn SerializeZenPackage(
     let PackageId = FPackageId::FromName(&PackageName);
     let SourcePackageName = StripLocalization(&PackageName);
 
-    Ok(ConvertedZenPackage
+    Ok(FConvertedZenPackage
     {
         PackageId,
         PackageName,
@@ -839,7 +839,7 @@ fn StripLocalization(PackageName: &str) -> Option<String>
 }
 
 fn WriteExportsInBundleOrder(
-    Writer: &mut BinaryWriter,
+    Writer: &mut FBinaryWriter,
     LegacyHeader: &FLegacyPackageHeader,
     ZenHeader: &FZenPackageHeader,
     Uexp: &[u8]
@@ -890,12 +890,12 @@ fn WriteExportsInBundleOrder(
 
 /*
 ================
-ConvertedZenPackage
+FConvertedZenPackage
 ================
 */
 
 #[derive(Debug)]
-pub struct ConvertedZenPackage
+pub struct FConvertedZenPackage
 {
     pub PackageId: FPackageId,
     pub PackageName: String,
@@ -906,18 +906,18 @@ pub struct ConvertedZenPackage
 
 /*
 ================
-ObjectPath
+FObjectPath
 ================
 */
 
 #[derive(Debug)]
-struct ObjectPath
+struct FObjectPath
 {
     PackageName: String,
     PackageRelativePath: String,
 }
 
-impl ObjectPath
+impl FObjectPath
 {
 
 fn FullName(&self) -> String
@@ -1007,7 +1007,7 @@ fn Resolve(LegacyHeader: &FLegacyPackageHeader, PackageIndex: FPackageIndex) -> 
         PackageRelativePath.push_str(&Segment);
     }
 
-    Ok(ObjectPath { PackageName, PackageRelativePath })
+    Ok(FObjectPath { PackageName, PackageRelativePath })
 }
 
-} // impl ObjectPath
+} // impl FObjectPath

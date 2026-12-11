@@ -5,9 +5,9 @@ use anyhow::{Context, Result};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 use detoc::common::{EIoChunkType, EngineVersion, FPackageId};
-use detoc::container::{ContainerOptions, FIoStoreEnvironment};
+use detoc::container::{FContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertLegacyToZen, ConvertPackageToLegacy, FZenPackageContext};
-use detoc::io::BinaryReader;
+use detoc::io::FBinaryReader;
 use detoc::zen::FZenPackageHeader;
 
 #[rstest]
@@ -19,7 +19,7 @@ fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] Conta
 {
     let PackageFileVersion = EngineVersion.PackageFileVersion();
     let ContainerHeaderVersion = EngineVersion.ContainerHeaderVersion();
-    let Env = FIoStoreEnvironment::Open(ContainerDir, &ContainerOptions::default())
+    let Env = FIoStoreEnvironment::Open(ContainerDir, &FContainerOptions::default())
         .with_context(|| format!("Failed to open IoStore container directory {ContainerDir:?}"))?;
 
     let mut Seen = HashSet::new();
@@ -54,7 +54,7 @@ fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] Conta
         assert_eq!(Converted.PackageId, PackageId, "PackageId mismatch for {PackageName}");
         assert_eq!(Converted.PackageName, PackageName.as_ref(), "PackageName mismatch for {PackageName}");
 
-        let mut Reader = BinaryReader::New(&Converted.PackageData);
+        let mut Reader = FBinaryReader::New(&Converted.PackageData);
         let ConvertedHeader = FZenPackageHeader::Read(
             &mut Reader,
             ContainerHeaderVersion,

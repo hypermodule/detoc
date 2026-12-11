@@ -6,18 +6,18 @@ use crate::toc::{FIoStoreTocResource, TocEntryIndex};
 
 /*
 ================
-CasReader
+FCasReader
 ================
 */
 
 #[derive(Debug)]
-pub struct CasReader
+pub struct FCasReader
 {
     Partitions: Vec<FileReader>,
     PartitionSize: u64,
 }
 
-impl CasReader
+impl FCasReader
 {
 
 pub fn Open(TocPath: &Path, PartitionCount: u32, PartitionSize: u64) -> Result<Self>
@@ -47,7 +47,7 @@ pub fn ReadAt(&self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
     Partition.ReadAt(PartitionOffset, Buffer)
 }
 
-} // impl CasReader
+} // impl FCasReader
 
 fn PartitionPath(TocPath: &Path, PartitionIndex: u32) -> Result<PathBuf>
 {
@@ -70,7 +70,7 @@ impl FIoStoreTocResource
 
 pub fn ReadChunkPrefix(
     &self,
-    Cas: &CasReader,
+    Cas: &FCasReader,
     EntryIndex: TocEntryIndex,
     MaxBytes: usize
 ) -> Result<Vec<u8>>
@@ -131,7 +131,7 @@ pub fn ReadChunkPrefix(
 
 pub fn ReadChunk(
     &self,
-    Cas: &CasReader,
+    Cas: &FCasReader,
     EntryIndex: TocEntryIndex
 ) -> Result<Vec<u8>>
 {
@@ -140,7 +140,7 @@ pub fn ReadChunk(
 
 fn ReadRawBlock<'a>(
     &self,
-    Cas: &CasReader,
+    Cas: &FCasReader,
     Offset: u64,
     Size: usize,
     Buf: &'a mut [u8],

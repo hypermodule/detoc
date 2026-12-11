@@ -5,13 +5,13 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, ValueEnum};
 use fs_err as fs;
 use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
-use detoc::container::{ContainerOptions, FIoStoreEnvironment};
+use detoc::container::{FContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
-use detoc::io::AesKey;
+use detoc::io::FAesKey;
 use crate::common::{EngineVersionParser, MakeProgressBar, MakeSpinner, ParallelForEach};
 
 #[derive(Debug, Args)]
-pub struct UnpackArgs
+pub struct FUnpackArgs
 {
     #[arg(index = 1, value_name = "PATH")]
     pub Input: PathBuf,
@@ -50,7 +50,7 @@ pub struct UnpackArgs
     pub bScriptObjects: bool,
 }
 
-pub fn Run(Args: &UnpackArgs, AesKeys: HashMap<FGuid, AesKey>) -> Result<()>
+pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
 {
     if !Args.Input.exists()
     {
@@ -62,7 +62,7 @@ pub fn Run(Args: &UnpackArgs, AesKeys: HashMap<FGuid, AesKey>) -> Result<()>
         bail!("For legacy extraction, pass the path of Paks directory containing .utoc files (including global.utoc).");
     }
 
-    let Options = ContainerOptions { AesKeys, bParseContainerHeader: true };
+    let Options = FContainerOptions { AesKeys, bParseContainerHeader: true };
 
     let Spinner = MakeSpinner("Opening containers...");
     let EnvResult = FIoStoreEnvironment::Open(&Args.Input, &Options);
@@ -180,7 +180,7 @@ pub fn Run(Args: &UnpackArgs, AesKeys: HashMap<FGuid, AesKey>) -> Result<()>
     Ok(())
 }
 
-fn UnpackZenTarget(Args: &UnpackArgs, Env: &FIoStoreEnvironment, Target: &UnpackTarget) -> Result<()>
+fn UnpackZenTarget(Args: &FUnpackArgs, Env: &FIoStoreEnvironment, Target: &FUnpackTarget) -> Result<()>
 {
     let ChunkId = FIoChunkId::FromPackageId(Target.PackageId, 0, EIoChunkType::ExportBundleData);
     let Bytes = Env.ReadChunk(ChunkId)?;
@@ -200,7 +200,7 @@ fn UnpackZenTarget(Args: &UnpackArgs, Env: &FIoStoreEnvironment, Target: &Unpack
     Ok(())
 }
 
-fn UnpackLegacyTarget(Args: &UnpackArgs, Ctx: &FZenPackageContext, Target: &UnpackTarget) -> Result<()>
+fn UnpackLegacyTarget(Args: &FUnpackArgs, Ctx: &FZenPackageContext, Target: &FUnpackTarget) -> Result<()>
 {
     let LegacyBundle = ConvertPackageToLegacy(Ctx, Target.PackageId)?;
 
@@ -297,9 +297,9 @@ fn NormalizeChunkPath(RawPath: &str) -> Result<PathBuf>
     Ok(Out)
 }
 
-fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<UnpackTarget>>
+fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<FUnpackTarget>>
 {
-    let mut Targets: Vec<UnpackTarget> = Vec::new();
+    let mut Targets: Vec<FUnpackTarget> = Vec::new();
 
     let LoweredFilters: Vec<String> = Filters
         .iter()
@@ -333,7 +333,7 @@ fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<Un
             }
         }
 
-        Targets.push(UnpackTarget { PackageId: RedirectedId, RelPath });
+        Targets.push(FUnpackTarget { PackageId: RedirectedId, RelPath });
     }
 
     Ok(Targets)
@@ -354,12 +354,12 @@ pub enum UnpackFormat
 
 /*
 ================
-UnpackTarget
+FUnpackTarget
 ================
 */
 
 #[derive(Debug)]
-struct UnpackTarget
+struct FUnpackTarget
 {
     PackageId: FPackageId,
     RelPath: PathBuf,

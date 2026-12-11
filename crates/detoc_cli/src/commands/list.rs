@@ -3,12 +3,12 @@ use std::io::Write;
 use std::path::PathBuf;
 use anyhow::Result;
 use clap::Args;
-use detoc::io::AesKey;
+use detoc::io::FAesKey;
 use detoc::common::{EIoChunkType, FGuid};
-use detoc::container::{ContainerOptions, FChunkInfo, FIoStoreEnvironment};
+use detoc::container::{FContainerOptions, FChunkInfo, FIoStoreEnvironment};
 
 #[derive(Args, Debug)]
-pub struct ListArgs
+pub struct FListArgs
 {
     #[arg(index = 1, value_name = "UTOC")]
     pub Utoc: PathBuf,
@@ -34,9 +34,9 @@ pub struct ListArgs
     pub bShowPath: bool,
 }
 
-pub fn Run(Args: &ListArgs, AesKeys: HashMap<FGuid, AesKey>, Out: &mut impl Write) -> Result<()>
+pub fn Run(Args: &FListArgs, AesKeys: HashMap<FGuid, FAesKey>, Out: &mut impl Write) -> Result<()>
 {
-    let Options = ContainerOptions { AesKeys, bParseContainerHeader: false };
+    let Options = FContainerOptions { AesKeys, bParseContainerHeader: false };
 
     let Env = FIoStoreEnvironment::Open(&Args.Utoc, &Options)?;
 
@@ -60,7 +60,7 @@ pub fn Run(Args: &ListArgs, AesKeys: HashMap<FGuid, AesKey>, Out: &mut impl Writ
     Ok(())
 }
 
-fn WriteHeader(Args: &ListArgs, Out: &mut impl Write) -> Result<()>
+fn WriteHeader(Args: &FListArgs, Out: &mut impl Write) -> Result<()>
 {
     write!(Out, "Container,ChunkId")?;
 
@@ -91,7 +91,7 @@ fn WriteHeader(Args: &ListArgs, Out: &mut impl Write) -> Result<()>
     Ok(())
 }
 
-fn WriteChunkLine(Chunk: &FChunkInfo<'_>, Args: &ListArgs, Out: &mut impl Write) -> Result<()>
+fn WriteChunkLine(Chunk: &FChunkInfo<'_>, Args: &FListArgs, Out: &mut impl Write) -> Result<()>
 {
     let ChunkId = Chunk.Id();
     let ChunkType = ChunkId.ChunkType();

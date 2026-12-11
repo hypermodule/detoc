@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use anyhow::{bail, Context, Result, ensure};
 use rayon::iter::{ParallelIterator, IntoParallelRefIterator};
-use crate::io::BinaryReader;
+use crate::io::FBinaryReader;
 use crate::container::FIoStoreEnvironment;
 use crate::common::{EIoChunkType, FIoChunkId, FMappedName, FPackageFileVersion, FPackageId};
 use crate::zen::{FPackageObjectIndex, FZenPackageHeader, FZenPackageSummary, FScriptObjectStore, FScriptObjectEntry};
@@ -195,7 +195,7 @@ fn ReadHeader(&self, RedirectedId: FPackageId, PackageFileVersion: FPackageFileV
         Bytes = Chunk.ReadPrefix(HeaderSize)?;
     }
 
-    let mut Reader = BinaryReader::New(&Bytes[..HeaderSize]);
+    let mut Reader = FBinaryReader::New(&Bytes[..HeaderSize]);
 
     let StoreEntry = Chunk.Container.PackageStoreEntry(RedirectedId)
         .or_else(|| self.PackageStoreEntry(RedirectedId));

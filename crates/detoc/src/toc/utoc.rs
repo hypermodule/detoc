@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 use anyhow::{Result, Context};
 use blake3::Hasher as Blake3;
-use crate::io::{AesKey, BinaryReader, BinaryWriter, CompressionMethod};
+use crate::io::{FAesKey, FBinaryReader, FBinaryWriter, CompressionMethod};
 use crate::toc::{FIoStoreTocCompressedBlockEntry, FIoDirectoryIndexResource, FIoOffsetAndLength};
 use crate::toc::{FIoStoreTocEntryMeta, FIoStoreTocHeader, EIoContainerFlags};
 use crate::common::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoChunkId, FIoContainerId, FSHAHash};
@@ -27,10 +27,10 @@ pub struct FIoStoreTocResource
     pub ChunkIndicesWithoutPerfectHash: Vec<i32>,
     pub CompressionBlocks: Vec<FIoStoreTocCompressedBlockEntry>,
     pub CompressionMethods: Vec<CompressionMethod>,
-    pub Signatures: Option<TocSignatures>,
+    pub Signatures: Option<FTocSignatures>,
     pub DirectoryIndex: FIoDirectoryIndexResource,
     pub ChunkMetas: Vec<FIoStoreTocEntryMeta>,
-    pub OnDemandMeta: Option<TocOnDemandMeta>,
+    pub OnDemandMeta: Option<FTocOnDemandMeta>,
 
     // Serialized in header (extrinsic fields)
     pub Version: EIoStoreTocVersion,
@@ -44,7 +44,7 @@ pub struct FIoStoreTocResource
     // Not serialized
     pub FileMap: HashMap<TocEntryIndex, String>,
     pub ChunkIdMap: HashMap<FIoChunkId, TocEntryIndex>,
-    pub EncryptionKey: Option<AesKey>,
+    pub EncryptionKey: Option<FAesKey>,
 }
 
 impl FIoStoreTocResource
@@ -112,7 +112,7 @@ pub fn AddChunkEntry(
     Ok(EntryIndex)
 }
 
-pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, FAesKey>) -> Result<Self>
 {
     let Bytes = fs::read(&Path)
         .with_context(|| format!("Failed to read file '{}'", Path.as_ref().display()))?;
@@ -120,15 +120,15 @@ pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, AesKey>) -
     Self::FromBytes(&Bytes, AesKeys)
 }
 
-pub fn FromBytes(Bytes: &[u8], AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+pub fn FromBytes(Bytes: &[u8], AesKeys: &HashMap<FGuid, FAesKey>) -> Result<Self>
 {
-    let mut Reader = BinaryReader::New(Bytes);
+    let mut Reader = FBinaryReader::New(Bytes);
     Self::Read(&mut Reader, AesKeys)
 }
 
 pub fn ToBytes(&self) -> Result<Vec<u8>>
 {
-    let mut Writer = BinaryWriter::New();
+    let mut Writer = FBinaryWriter::New();
     self.Write(&mut Writer)?;
     Ok(Writer.IntoBytes())
 }
@@ -162,7 +162,7 @@ pub fn CompressionMethod(&self, CompressionMethodIndex: usize) -> Option<Compres
     }
 }
 
-pub fn Read(Ar: &mut BinaryReader, AesKeys: &HashMap<FGuid, AesKey>) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, AesKeys: &HashMap<FGuid, FAesKey>) -> Result<Self>
 {
     let Header = FIoStoreTocHeader::Read(Ar)?;
 
@@ -171,10 +171,10 @@ pub fn Read(Ar: &mut BinaryReader, AesKeys: &HashMap<FGuid, AesKey>) -> Result<S
     let ChunkOffsetLengths = Ar.ReadArray(Header.TocEntryCount as usize, FIoOffsetAndLength::Read)?;
 
     let ChunkPerfectHashSeeds =
-        Ar.ReadArray(Header.TocChunkPerfectHashSeedsCount as usize, BinaryReader::ReadI32)?;
+        Ar.ReadArray(Header.TocChunkPerfectHashSeedsCount as usize, FBinaryReader::ReadI32)?;
 
     let ChunkIndicesWithoutPerfectHash =
-        Ar.ReadArray(Header.TocChunksWithoutPerfectHashCount as usize, BinaryReader::ReadI32)?;
+        Ar.ReadArray(Header.TocChunksWithoutPerfectHashCount as usize, FBinaryReader::ReadI32)?;
 
     let CompressionBlocks =
         Ar.ReadArray(Header.TocCompressedBlockEntryCount as usize, FIoStoreTocCompressedBlockEntry::Read)?;
@@ -187,7 +187,7 @@ pub fn Read(Ar: &mut BinaryReader, AesKeys: &HashMap<FGuid, AesKey>) -> Result<S
     let mut Signatures = None;
     if Header.ContainerFlags.contains(EIoContainerFlags::Signed)
     {
-        Signatures = Some(TocSignatures::Read(Ar, Header.TocCompressedBlockEntryCount)?);
+        Signatures = Some(FTocSignatures::Read(Ar, Header.TocCompressedBlockEntryCount)?);
     }
 
     // TODO: Make DirectoryIndex read conditional on EIoContainerFlags::Indexed
@@ -226,7 +226,7 @@ pub fn Read(Ar: &mut BinaryReader, AesKeys: &HashMap<FGuid, AesKey>) -> Result<S
         Header.ContainerFlags.contains(EIoContainerFlags::OnDemand)
     {
         OnDemandMeta =
-            Some(TocOnDemandMeta::Read(Ar, Header.TocEntryCount, Header.TocCompressedBlockEntryCount)?);
+            Some(FTocOnDemandMeta::Read(Ar, Header.TocEntryCount, Header.TocCompressedBlockEntryCount)?);
     }
 
     let mut FileMap = HashMap::new();
@@ -262,7 +262,7 @@ pub fn Read(Ar: &mut BinaryReader, AesKeys: &HashMap<FGuid, AesKey>) -> Result<S
     })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     let mut ContainerFlags = EIoContainerFlags::Indexed;
     if !self.CompressionMethods.is_empty()
@@ -326,12 +326,12 @@ pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 
 /*
 ================
-TocSignatures
+FTocSignatures
 ================
 */
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TocSignatures
+pub struct FTocSignatures
 {
     pub HashSize: u32,
     pub TocSignature: Vec<u8>,
@@ -339,10 +339,10 @@ pub struct TocSignatures
     pub ChunkBlockSignatures: Vec<FSHAHash>,
 }
 
-impl TocSignatures
+impl FTocSignatures
 {
 
-pub fn Read(Ar: &mut BinaryReader, TocCompressedBlockEntryCount: u32) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, TocCompressedBlockEntryCount: u32) -> Result<Self>
 {
     let HashSize = Ar.ReadU32()?;
     let TocSignature = Ar.ReadBytes(HashSize as usize)?;
@@ -352,26 +352,26 @@ pub fn Read(Ar: &mut BinaryReader, TocCompressedBlockEntryCount: u32) -> Result<
     Ok(Self { HashSize, TocSignature, BlockSignature, ChunkBlockSignatures })
 }
 
-} // impl TocSignatures
+} // impl FTocSignatures
 
 /*
 ================
-TocOnDemandMeta
+FTocOnDemandMeta
 ================
 */
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TocOnDemandMeta
+pub struct FTocOnDemandMeta
 {
     pub ChunkMetas: Vec<FIoChunkHash>,
     pub CompressedBlockMetas: Vec<FIoChunkHash>,
 }
 
-impl TocOnDemandMeta
+impl FTocOnDemandMeta
 {
 
 pub fn Read(
-    Ar: &mut BinaryReader,
+    Ar: &mut FBinaryReader,
     TocEntryCount: u32,
     TocCompressedBlockEntryCount: u32,
 ) -> Result<Self>
@@ -393,4 +393,4 @@ pub fn Read(
     Ok(Self { ChunkMetas, CompressedBlockMetas })
 }
 
-} // impl TocOnDemandMeta
+} // impl FTocOnDemandMeta

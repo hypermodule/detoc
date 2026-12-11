@@ -5,9 +5,9 @@ use anyhow::{Context, Result};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 use detoc::common::{EngineVersion, FPackageId, FPackageIndex};
-use detoc::container::{ContainerOptions, FIoStoreEnvironment};
+use detoc::container::{FContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
-use detoc::io::{BinaryReader, BinaryWriter};
+use detoc::io::{FBinaryReader, FBinaryWriter};
 use detoc::legacy::{FLegacyPackageFileSummary, FLegacyPackageHeader};
 use detoc::zen::FZenPackageHeader;
 
@@ -19,7 +19,7 @@ use detoc::zen::FZenPackageHeader;
 fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] ContainerDir: &str) -> Result<()>
 {
     let PackageFileVersion = EngineVersion.PackageFileVersion();
-    let Env = FIoStoreEnvironment::Open(ContainerDir, &ContainerOptions::default())
+    let Env = FIoStoreEnvironment::Open(ContainerDir, &FContainerOptions::default())
         .with_context(|| format!("Failed to open IoStore container directory {ContainerDir:?}"))?;
 
     let mut Seen = HashSet::new();
@@ -45,11 +45,11 @@ fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] Conta
         let Bundle = ConvertPackageToLegacy(&Ctx, PackageId)
             .with_context(|| format!("ConvertPackageToLegacy failed for {PackageName}"))?;
 
-        let LegacyHeader = FLegacyPackageHeader::Read(&mut BinaryReader::New(&Bundle.Uasset), PackageFileVersion)
+        let LegacyHeader = FLegacyPackageHeader::Read(&mut FBinaryReader::New(&Bundle.Uasset), PackageFileVersion)
             .with_context(|| format!("FLegacyPackageHeader::Read failed for {PackageName}"))?;
 
         // FLegacyPackageHeader round-trip
-        let mut Writer = BinaryWriter::New();
+        let mut Writer = FBinaryWriter::New();
         let DesiredHeaderSize = Some(LegacyHeader.Summary.VersioningInfo.TotalHeaderSize as usize);
         LegacyHeader.Write(&mut Writer, DesiredHeaderSize)
             .with_context(|| format!("FLegacyPackageHeader::Write failed for {PackageName}"))?;
@@ -58,7 +58,7 @@ fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] Conta
         assert_eq!(RewrittenBytes.len(), Bundle.Uasset.len(), "Round-tripped .uasset byte length mismatch for {PackageName}");
         assert_eq!(RewrittenBytes, Bundle.Uasset, "Round-tripped .uasset bytes differ for {PackageName}");
 
-        let RoundTripped = FLegacyPackageHeader::Read(&mut BinaryReader::New(&RewrittenBytes), PackageFileVersion)
+        let RoundTripped = FLegacyPackageHeader::Read(&mut FBinaryReader::New(&RewrittenBytes), PackageFileVersion)
             .with_context(|| format!("Round-tripped FLegacyPackageHeader::Read failed for {PackageName}"))?;
         assert_eq!(LegacyHeader, RoundTripped, "Round-tripped FLegacyPackageHeader struct mismatch for {PackageName}");
 

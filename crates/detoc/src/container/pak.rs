@@ -2,11 +2,11 @@ use std::fs;
 use std::path::Path;
 use anyhow::{Context, Result};
 use sha1::{Sha1, Digest};
-use crate::io::BinaryWriter;
+use crate::io::FBinaryWriter;
 
-pub struct EmptyPak;
+pub struct FEmptyPak;
 
-impl EmptyPak
+impl FEmptyPak
 {
 
 pub fn Write<P: AsRef<Path>>(PakPath: P, MountPoint: &str) -> Result<()>
@@ -29,7 +29,7 @@ pub fn Build(MountPoint: &str, PathHashSeed: u64) -> Result<Vec<u8>>
     const BLANK_FULL_DIRECTORY_INDEX: [u8; 4] = [0; 4];
     const PRIMARY_INDEX_FIXED_SIZE: usize = 100;
 
-    let mut Ar = BinaryWriter::New();
+    let mut Ar = FBinaryWriter::New();
 
     // Primary index
     Ar.WriteFString(MountPoint)?;                                              // MountPoint
@@ -71,7 +71,7 @@ pub fn Build(MountPoint: &str, PathHashSeed: u64) -> Result<Vec<u8>>
     Ok(Ar.IntoBytes())
 }
 
-} // impl Pak
+} // impl FEmptyPak
 
 /*
 ================
@@ -89,7 +89,7 @@ use super::*;
 #[test]
 fn TestEmptyEditorPak() -> Result<()>
 {
-    let ActualPak = EmptyPak::Build("/", 0x059C7A65)?;
+    let ActualPak = FEmptyPak::Build("/", 0x059C7A65)?;
     let ExpectedPak = fs::read("tests/UE5_4/ContainerExample/pakchunk7-Linux.pak")?;
     assert_eq!(ActualPak, ExpectedPak);
 
@@ -99,7 +99,7 @@ fn TestEmptyEditorPak() -> Result<()>
 #[test]
 fn TestEmptyRepakPak() -> Result<()>
 {
-    let ActualPak = EmptyPak::Build("../../../", 0)?;
+    let ActualPak = FEmptyPak::Build("../../../", 0)?;
     let ExpectedPak = fs::read("tests/empty.pak")?;
     assert_eq!(ActualPak, ExpectedPak);
 

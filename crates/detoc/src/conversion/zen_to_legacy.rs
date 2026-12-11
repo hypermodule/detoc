@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{bail, Context, Result, ensure};
 use crate::common::{EIoChunkType, FPackageId, FPackageIndex};
 use crate::conversion::FZenPackageContext;
-use crate::io::BinaryWriter;
+use crate::io::FBinaryWriter;
 use crate::legacy::{EObjectDataResourceVersion, FGenerationInfo, FLegacyNameMap, FLegacyPackageFileSummary};
 use crate::legacy::{FObjectDataResource, FObjectExport, FObjectImport, FLegacyPackageHeader, FMinimalName};
 use crate::zen::{EExportCommandType, EExportFilterFlags, EObjectFlags, FExportMapEntry, FExternalDependencyArc};
@@ -76,7 +76,7 @@ fn SerializeAssetBundle(
 ) -> Result<FSerializedAssetBundle>
 {
     // .uasset
-    let mut AssetWriter = BinaryWriter::New();
+    let mut AssetWriter = FBinaryWriter::New();
     LegacyHeader.Write(&mut AssetWriter, Some(ZenHeader.Summary.CookedHeaderSize as usize))?;
     let Uasset = AssetWriter.IntoBytes();
 
@@ -767,7 +767,7 @@ fn ResolveObject(&mut self, Object: FPackageObjectIndex) -> Result<TempIndex>
     Ok(Index)
 }
 
-fn FindOrAdd(&mut self, ZenImport: &ResolvedZenImport) -> TempIndex
+fn FindOrAdd(&mut self, ZenImport: &FResolvedZenImport) -> TempIndex
 {
     let OuterIndex = ZenImport.Outer.as_deref().map(|Outer| self.FindOrAdd(Outer));
 
@@ -881,20 +881,20 @@ fn Finish(self, PinnedSlots: &[Option<TempIndex>]) -> FResolvedImportTable
 
 /*
 ================
-ResolvedZenImport
+FResolvedZenImport
 ================
 */
 
 #[derive(Debug)]
-struct ResolvedZenImport
+struct FResolvedZenImport
 {
     ClassPackage: Cow<'static, str>,
     ClassName: Cow<'static, str>,
     ObjectName: String,
-    Outer: Option<Box<ResolvedZenImport>>,
+    Outer: Option<Box<FResolvedZenImport>>,
 }
 
-impl ResolvedZenImport
+impl FResolvedZenImport
 {
 
 fn Package(ObjectName: impl Into<String>) -> Self
@@ -939,13 +939,13 @@ fn WithClass(Class: Self, ObjectName: impl Into<String>, Outer: Self) -> Result<
     })
 }
 
-} // impl ResolvedZenImport
+} // impl FResolvedZenImport
 
 fn ResolveZenObject(
     Ctx: &FZenPackageContext,
     Header: &FZenPackageHeader,
     Index: FPackageObjectIndex,
-) -> Result<ResolvedZenImport>
+) -> Result<FResolvedZenImport>
 {
     if Index.IsScriptImport()
     {
@@ -973,38 +973,38 @@ fn ResolveZenObject(
     }
 }
 
-fn ResolveScriptImport(Ctx: &FZenPackageContext, Index: FPackageObjectIndex) -> Result<ResolvedZenImport>
+fn ResolveScriptImport(Ctx: &FZenPackageContext, Index: FPackageObjectIndex) -> Result<FResolvedZenImport>
 {
     let ScriptObj = Ctx.FindScriptObject(Index)?;
     let ObjectName = Ctx.ResolveScriptObjectName(ScriptObj.ObjectName);
 
     if ScriptObj.OuterIndex.IsNull()
     {
-        return Ok(ResolvedZenImport::Package(ObjectName));
+        return Ok(FResolvedZenImport::Package(ObjectName));
     }
 
     let Outer = ResolveScriptImport(Ctx, ScriptObj.OuterIndex)?;
 
     if Ctx.IsScriptObjectClass(Index)
     {
-        return Ok(ResolvedZenImport::Native(CLASS_CLASS_NAME, ObjectName, Outer));
+        return Ok(FResolvedZenImport::Native(CLASS_CLASS_NAME, ObjectName, Outer));
     }
 
     if Outer.Outer.is_none() && ObjectName.starts_with("Default__") && !ScriptObj.CdoClassIndex.IsNull() // CDO
     {
         let Class = ResolveScriptImport(Ctx, ScriptObj.CdoClassIndex)?;
-        return ResolvedZenImport::WithClass(Class, ObjectName, Outer);
+        return FResolvedZenImport::WithClass(Class, ObjectName, Outer);
     }
 
     // Fallback
-    Ok(ResolvedZenImport::Native(OBJECT_CLASS_NAME, ObjectName, Outer))
+    Ok(FResolvedZenImport::Native(OBJECT_CLASS_NAME, ObjectName, Outer))
 }
 
 fn ResolvePackageImport(
     Ctx: &FZenPackageContext,
     Header: &FZenPackageHeader,
     Ref: FPackageImportReference
-) -> Result<ResolvedZenImport>
+) -> Result<FResolvedZenImport>
 {
     let ImportedPackageIndex = Ref.ImportedPackageIndex() as usize;
     let &TargetPackageId = Header.ImportedPackages
@@ -1045,21 +1045,21 @@ fn ResolvePackageExport(
     Ctx: &FZenPackageContext,
     Header: &FZenPackageHeader,
     Export: &FExportMapEntry
-) -> Result<ResolvedZenImport>
+) -> Result<FResolvedZenImport>
 {
     let ExportName = Header.NameMap.Resolve(Export.ObjectName).into_owned();
     let ResolvedClass = ResolveZenObject(Ctx, Header, Export.ClassIndex)?;
 
     let ResolvedOuter = if Export.OuterIndex.IsNull()
     {
-        ResolvedZenImport::Package(Header.PackageName())
+        FResolvedZenImport::Package(Header.PackageName())
     }
     else
     {
         ResolveZenObject(Ctx, Header, Export.OuterIndex)?
     };
 
-    ResolvedZenImport::WithClass(ResolvedClass, &ExportName, ResolvedOuter)
+    FResolvedZenImport::WithClass(ResolvedClass, &ExportName, ResolvedOuter)
         .with_context(|| format!("Failed to resolve export '{}' in {}", ExportName, Header.PackageName()))
 }
 
@@ -1074,7 +1074,7 @@ mod Tests
 {
 
 use crate::common::EngineVersion;
-use crate::container::{ContainerOptions, FIoStoreEnvironment};
+use crate::container::{FContainerOptions, FIoStoreEnvironment};
 use super::*;
 
 #[test]
@@ -1084,7 +1084,7 @@ fn TestDebug() -> Result<()>
     let PackageFileVersion = EngineVersion.PackageFileVersion();
 
     let PakPath = "/home/hyper/Documents/Unreal Projects/ThirdPersonBpUE5_4/Linux/ThirdPersonBpUE5_4/Content/Paks/";
-    let Env = FIoStoreEnvironment::Open(PakPath, &ContainerOptions::default())?;
+    let Env = FIoStoreEnvironment::Open(PakPath, &FContainerOptions::default())?;
 
     let PackageId = FPackageId::FromName("/Game/LevelPrototyping/Materials/MI_Shiny_Green");
 

@@ -3,8 +3,8 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use anyhow::{Context, Result};
-use crate::io::{AesKey, BinaryReader};
-use crate::toc::{CasReader, FIoStoreTocResource, TocEntryIndex};
+use crate::io::{FAesKey, FBinaryReader};
+use crate::toc::{FCasReader, FIoStoreTocResource, TocEntryIndex};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::common::{EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
 use crate::common::{FIoChunkHash, FIoChunkId, FPackageId};
@@ -25,7 +25,7 @@ pub struct FIoStoreEnvironment
 impl FIoStoreEnvironment
 {
 
-pub fn Open<P: AsRef<Path>>(Path: P, Options: &ContainerOptions) -> Result<Self>
+pub fn Open<P: AsRef<Path>>(Path: P, Options: &FContainerOptions) -> Result<Self>
 {
     let Path = Path.as_ref();
 
@@ -40,7 +40,7 @@ pub fn Open<P: AsRef<Path>>(Path: P, Options: &ContainerOptions) -> Result<Self>
     }
 }
 
-fn OpenDirectory(Dir: &Path, Options: &ContainerOptions) -> Result<Self>
+fn OpenDirectory(Dir: &Path, Options: &FContainerOptions) -> Result<Self>
 {
     let mut Containers = Vec::new();
 
@@ -82,7 +82,7 @@ pub fn ReadScriptObjects(&self) -> Result<FScriptObjectStore>
 {
     let ChunkId = FIoChunkId::SCRIPT_OBJECTS;
     let Bytes = self.ReadChunk(ChunkId).context("Failed to read ScriptObjects chunk")?;
-    let mut Reader = BinaryReader::New(&Bytes);
+    let mut Reader = FBinaryReader::New(&Bytes);
     FScriptObjectStore::Read(&mut Reader).context("Failed to parse ScriptObjects")
 }
 
@@ -150,14 +150,14 @@ pub struct FIoStoreContainer
 {
     pub Name: String,
     pub Toc: FIoStoreTocResource,
-    pub Cas: CasReader,
+    pub Cas: FCasReader,
     pub ContainerHeader: Option<FIoContainerHeader>,
 }
 
 impl FIoStoreContainer
 {
 
-pub fn Open<P: AsRef<Path>>(TocPath: P, Options: &ContainerOptions) -> Result<Self>
+pub fn Open<P: AsRef<Path>>(TocPath: P, Options: &FContainerOptions) -> Result<Self>
 {
     let TocPath = TocPath.as_ref();
 
@@ -169,7 +169,7 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, Options: &ContainerOptions) -> Result<Se
 
     let Toc = FIoStoreTocResource::ReadFromFile(TocPath, &Options.AesKeys)?;
 
-    let Cas = CasReader::Open(TocPath, Toc.PartitionCount, Toc.PartitionSize)?;
+    let Cas = FCasReader::Open(TocPath, Toc.PartitionCount, Toc.PartitionSize)?;
 
     let ContainerHeader = if Options.bParseContainerHeader
     {
@@ -341,18 +341,18 @@ pub struct FPackageInfo<'a>
 
 /*
 ================
-ContainerOptions
+FContainerOptions
 ================
 */
 
 #[derive(Debug, Clone)]
-pub struct ContainerOptions
+pub struct FContainerOptions
 {
-    pub AesKeys: HashMap<FGuid, AesKey>,
+    pub AesKeys: HashMap<FGuid, FAesKey>,
     pub bParseContainerHeader: bool,
 }
 
-impl Default for ContainerOptions
+impl Default for FContainerOptions
 {
 
 fn default() -> Self

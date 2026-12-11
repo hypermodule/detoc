@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use crate::io::{BinaryReader, BinaryWriter};
+use crate::io::{FBinaryReader, FBinaryWriter};
 
 /*
 ================
@@ -34,12 +34,12 @@ pub fn New(MountPoint: &str) -> Self
     DirectoryIndex
 }
     
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let MountPoint = Ar.ReadFString()?;
     let DirectoryEntries = Ar.ReadTArray(FIoDirectoryIndexEntry::Read)?;
     let FileEntries = Ar.ReadTArray(FIoFileIndexEntry::Read)?;
-    let StringTable = Ar.ReadTArray(BinaryReader::ReadFString)?;
+    let StringTable = Ar.ReadTArray(FBinaryReader::ReadFString)?;
 
     Ok(Self
     {
@@ -50,7 +50,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     if !self.FileEntries.is_empty()
     {
@@ -70,13 +70,13 @@ pub fn FromBytes(Bytes: &[u8]) -> Result<Self>
         return Ok(Self::default())
     }
 
-    let mut Reader = BinaryReader::New(Bytes);
+    let mut Reader = FBinaryReader::New(Bytes);
     Self::Read(&mut Reader)
 }
     
 pub fn ToBytes(&self) -> Result<Vec<u8>>
 {
-    let mut Writer = BinaryWriter::New();
+    let mut Writer = FBinaryWriter::New();
     self.Write(&mut Writer)?;
     Ok(Writer.IntoBytes())
 }
@@ -291,7 +291,7 @@ struct FIoDirectoryIndexEntry
 impl FIoDirectoryIndexEntry
 {
 
-fn Read(Ar: &mut BinaryReader) -> Result<Self>
+fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Name = Ar.ReadOptionalIndex()?;
     let FirstChildEntry = Ar.ReadOptionalIndex()?;
@@ -307,7 +307,7 @@ fn Read(Ar: &mut BinaryReader) -> Result<Self>
     })
 }
 
-fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteOptionalIndex(self.Name)?;
     Ar.WriteOptionalIndex(self.FirstChildEntry)?;
@@ -336,7 +336,7 @@ struct FIoFileIndexEntry
 impl FIoFileIndexEntry
 {
 
-fn Read(Ar: &mut BinaryReader) -> Result<Self>
+fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Name = Ar.ReadIndex()?;
     let NextFileEntry = Ar.ReadOptionalIndex()?;
@@ -350,7 +350,7 @@ fn Read(Ar: &mut BinaryReader) -> Result<Self>
     })
 }
 
-fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteIndex(self.Name)?;
     Ar.WriteOptionalIndex(self.NextFileEntry)?;
@@ -369,7 +369,7 @@ Serialization helpers
 
 const NONE_INDEX: u32 = u32::MAX;
 
-impl BinaryReader<'_>
+impl FBinaryReader<'_>
 {
 
 fn ReadIndex(&mut self) -> Result<EntryIndex>
@@ -390,7 +390,7 @@ fn ReadOptionalIndex(&mut self) -> Result<Option<EntryIndex>>
 
 } // impl BinaryReader<'_>
 
-impl BinaryWriter
+impl FBinaryWriter
 {
 
 fn WriteIndex(&mut self, Value: EntryIndex) -> Result<()>

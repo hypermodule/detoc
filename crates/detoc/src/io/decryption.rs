@@ -3,14 +3,14 @@ use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use anyhow::{Result, anyhow};
 
 #[derive(Debug, Clone)]
-pub struct AesKey(Aes256Dec);
+pub struct FAesKey(Aes256Dec);
 
-impl AesKey
+impl FAesKey
 {
 
 pub const BLOCK_SIZE: usize = 16;
     
-pub fn FromHexString(HexString: &str) -> Result<AesKey>
+pub fn FromHexString(HexString: &str) -> Result<FAesKey>
 {
     let HexDigits = HexString
         .strip_prefix("0x")
@@ -20,7 +20,7 @@ pub fn FromHexString(HexString: &str) -> Result<AesKey>
     let mut KeyBytes = [0u8; 32];
     hex::decode_to_slice(HexDigits, &mut KeyBytes)?;
 
-    Ok(AesKey(Aes256Dec::new(&KeyBytes.into())))
+    Ok(FAesKey(Aes256Dec::new(&KeyBytes.into())))
 }
 
 pub fn Decrypt(&self, Buffer: &mut [u8])
@@ -33,4 +33,4 @@ pub fn Decrypt(&self, Buffer: &mut [u8])
     }
 }
 
-} // impl AesKey
+} // impl FAesKey

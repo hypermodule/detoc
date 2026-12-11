@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::SeekFrom;
 use anyhow::{bail, Result, Context, ensure};
-use crate::io::{BinaryReader, BinaryWriter};
+use crate::io::{FBinaryReader, FBinaryWriter};
 use crate::common::{EUnrealEngineObjectUE5Version, FCustomVersion, FGuid};
 use crate::common::{FPackageFileVersion, FPackageIndex, SplitNameWithNumber};
 
@@ -29,7 +29,7 @@ pub struct FLegacyPackageHeader
 impl FLegacyPackageHeader
 {
 
-pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
 {
     let mut Summary = FLegacyPackageFileSummary::Read(Ar, PackageFileVersion)?;
 
@@ -134,7 +134,7 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter, DesiredHeaderSize: Option<usize>) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter, DesiredHeaderSize: Option<usize>) -> Result<()>
 {
     let mut Summary = self.Summary.clone();
 
@@ -296,7 +296,7 @@ impl FLegacyPackageFileSummary
 
 pub const MAGIC: u32 = 0x9E2A83C1;
 
-pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
 {
     let Magic = Ar.ReadU32()?;
     if Magic != Self::MAGIC
@@ -409,11 +409,11 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     }
 
     let PackageSource = Ar.ReadU32()?;
-    let AdditionalPackagesToCook = Ar.ReadTArray(BinaryReader::ReadFString)?;
+    let AdditionalPackagesToCook = Ar.ReadTArray(FBinaryReader::ReadFString)?;
     let AssetRegistryDataOffset = Ar.ReadI32()?;
     let BulkDataStartOffset = Ar.ReadI64()?;
     let WorldTileInfoDataOffset = Ar.ReadI32()?;
-    let ChunkIds = Ar.ReadTArray(BinaryReader::ReadI32)?;
+    let ChunkIds = Ar.ReadTArray(FBinaryReader::ReadI32)?;
     let PreloadDependencies = FCountOffsetPair::Read(Ar)?;
 
     let NamesReferencedFromExportDataCount: i32;
@@ -483,7 +483,7 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     let PackageFileVersion = self.VersioningInfo.PackageFileVersion;
     if !PackageFileVersion.IsUE5()
@@ -608,7 +608,7 @@ pub const LEGACY_FILE_VERSION_UE5_INITIAL: i32 = -8;
 /// UE 5.6+ (moved SavedHash and TotalHeaderSize before CustomVersions)
 pub const LEGACY_FILE_VERSION_PACKAGE_SAVED_HASH: i32 = -9;
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     const CurrentLegacyFileVersion: i32 = FLegacyPackageVersioningInfo::LEGACY_FILE_VERSION_PACKAGE_SAVED_HASH;
 
@@ -667,7 +667,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     let PackageFileVersion = self.PackageFileVersion;
 
@@ -758,7 +758,7 @@ pub struct FEngineVersion
 impl FEngineVersion
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let EngineMajor = Ar.ReadU16()?;
     let EngineMinor = Ar.ReadU16()?;
@@ -769,7 +769,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { EngineMajor, EngineMinor, EnginePatch, ChangeList, Branch })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU16(self.EngineMajor)?;
     Ar.WriteU16(self.EngineMinor)?;
@@ -859,7 +859,7 @@ pub fn CopyRawNames(&self) -> Vec<String>
     self.Entries.iter().map(|Entry| Entry.Name.clone()).collect()
 }
 
-pub fn Read(Ar: &mut BinaryReader, NameCount: usize) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, NameCount: usize) -> Result<Self>
 {
     let Entries = Ar.ReadArray(NameCount, FNameEntrySerialized::Read)?;
     let NameLookup = Entries.iter().enumerate().map(|(Index, Entry)| (Entry.Name.clone(), Index)).collect();
@@ -867,7 +867,7 @@ pub fn Read(Ar: &mut BinaryReader, NameCount: usize) -> Result<Self>
     Ok(Self { Entries, NameLookup })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteArray(&self.Entries, FNameEntrySerialized::Write)
 }
@@ -897,7 +897,7 @@ pub fn New(Name: &str) -> Self
     Self { Name: Name.to_string(), NonCasePreservingHash: 0, CasePreservingHash: 0 }
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Name = Ar.ReadFString()?;
     let NonCasePreservingHash = Ar.ReadU16()?;
@@ -906,7 +906,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { Name, NonCasePreservingHash, CasePreservingHash })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteFString(&self.Name)?;
     Ar.WriteU16(self.NonCasePreservingHash)?;
@@ -938,7 +938,7 @@ pub fn New(Index: i32, Number: i32) -> Self
     Self { Index, Number }
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Index = Ar.ReadI32()?;
     let Number = Ar.ReadI32()?;
@@ -946,7 +946,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { Index, Number })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteI32(self.Index)?;
     Ar.WriteI32(self.Number)?;
@@ -980,7 +980,7 @@ pub fn IsPackage(&self) -> bool
     self.OuterIndex.IsNull()
 }
 
-pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
 {
     let ClassPackage = FMinimalName::Read(Ar)?;
     let ClassName = FMinimalName::Read(Ar)?;
@@ -1000,7 +1000,7 @@ pub fn Read(Ar: &mut BinaryReader, PackageFileVersion: FPackageFileVersion) -> R
     Ok(Self { ClassPackage, ClassName, OuterIndex, ObjectName, bIsOptional })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter, PackageFileVersion: FPackageFileVersion) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter, PackageFileVersion: FPackageFileVersion) -> Result<()>
 {
     self.ClassPackage.Write(Ar)?;
     self.ClassName.Write(Ar)?;
@@ -1056,7 +1056,7 @@ impl FObjectExport
 {
 
 pub fn Read(
-    Ar: &mut BinaryReader,
+    Ar: &mut FBinaryReader,
     PackageFileVersion: FPackageFileVersion,
     bUsesUnversionedPropertySerialization: bool
 ) -> Result<Self>
@@ -1161,7 +1161,7 @@ pub fn Read(
 
 pub fn Write(
     &self,
-    Ar: &mut BinaryWriter,
+    Ar: &mut FBinaryWriter,
     PackageFileVersion: FPackageFileVersion,
     bUsesUnversionedPropertySerialization: bool
 ) -> Result<()>
@@ -1240,7 +1240,7 @@ pub struct FObjectDataResource
 impl FObjectDataResource
 {
 
-pub fn Read(Ar: &mut BinaryReader, Version: EObjectDataResourceVersion) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, Version: EObjectDataResourceVersion) -> Result<Self>
 {
     let Flags = Ar.ReadU32()?;
 
@@ -1274,7 +1274,7 @@ pub fn Read(Ar: &mut BinaryReader, Version: EObjectDataResourceVersion) -> Resul
     })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter, Version: EObjectDataResourceVersion) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter, Version: EObjectDataResourceVersion) -> Result<()>
 {
     Ar.WriteU32(self.Flags)?;
 
@@ -1314,7 +1314,7 @@ pub enum EObjectDataResourceVersion
 impl EObjectDataResourceVersion
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     match Ar.ReadU32()?
     {
@@ -1325,7 +1325,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     }
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU32(*self as u32)
 }
@@ -1356,7 +1356,7 @@ pub fn New(Count: usize, Offset: u64) -> Result<Self>
     Ok(Self { Count, Offset })
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Count = Ar.ReadI32()?;
     let Offset = Ar.ReadI32()?;
@@ -1364,7 +1364,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { Count, Offset })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteI32(self.Count)?;
     Ar.WriteI32(self.Offset)?;
@@ -1390,7 +1390,7 @@ pub struct FGenerationInfo
 impl FGenerationInfo
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let ExportCount = Ar.ReadI32()?;
     let NameCount = Ar.ReadI32()?;
@@ -1398,7 +1398,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { ExportCount, NameCount })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteI32(self.ExportCount)?;
     Ar.WriteI32(self.NameCount)?;
@@ -1454,14 +1454,14 @@ fn TestLegacyPackageHeaderRoundTrip(#[case] EngineVersion: EngineVersion, #[case
     let PackageFileVersion = EngineVersion.PackageFileVersion();
 
     let OriginalBytes =  fs::read(Path).with_context(|| format!("Failed to open {:?}", Path))?;
-    let mut Reader = BinaryReader::New(&OriginalBytes);
+    let mut Reader = FBinaryReader::New(&OriginalBytes);
     let Header = FLegacyPackageHeader::Read(&mut Reader, PackageFileVersion)?;
 
-    let mut Writer = BinaryWriter::New();
+    let mut Writer = FBinaryWriter::New();
     Header.Write(&mut Writer, None)?;
     let NewBytes = Writer.IntoBytes();
 
-    let RoundTripped = FLegacyPackageHeader::Read(&mut BinaryReader::New(&NewBytes), PackageFileVersion)?;
+    let RoundTripped = FLegacyPackageHeader::Read(&mut FBinaryReader::New(&NewBytes), PackageFileVersion)?;
     assert_eq!(Header.NameMap, RoundTripped.NameMap);
     assert_eq!(Header.Imports, RoundTripped.Imports);
     assert_eq!(Header.Exports, RoundTripped.Exports);

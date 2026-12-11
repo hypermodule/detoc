@@ -2,13 +2,13 @@ use std::cmp::Ordering;
 use std::io::SeekFrom;
 use anyhow::{anyhow, bail, Result};
 
-pub struct BinaryReader<'a>
+pub struct FBinaryReader<'a>
 {
     Data: &'a [u8],
     Position: usize,
 }
 
-impl<'a> BinaryReader<'a>
+impl<'a> FBinaryReader<'a>
 {
 
 pub fn New(Data: &'a [u8]) -> Self

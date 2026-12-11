@@ -2,12 +2,12 @@ use std::io::{Cursor, Seek, SeekFrom, Write};
 use anyhow::{bail, Result};
 
 #[derive(Default)]
-pub struct BinaryWriter
+pub struct FBinaryWriter
 {
     Stream: Cursor<Vec<u8>>,
 }
 
-impl BinaryWriter
+impl FBinaryWriter
 {
 
 pub fn New() -> Self

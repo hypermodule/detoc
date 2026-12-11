@@ -3,11 +3,11 @@ use std::path::PathBuf;
 use clap::Args;
 use anyhow::{bail, Result, Context, ensure};
 use detoc::common::{FGuid, FIoChunkId};
-use detoc::container::{ContainerOptions, FIoStoreEnvironment};
-use detoc::io::AesKey;
+use detoc::container::{FContainerOptions, FIoStoreEnvironment};
+use detoc::io::FAesKey;
 
 #[derive(Debug, Args)]
-pub struct ChunkArgs
+pub struct FChunkArgs
 {
     #[arg(index = 1, value_name = "PATH")]
     pub Input: PathBuf,
@@ -20,14 +20,14 @@ pub struct ChunkArgs
     pub Output: Option<PathBuf>,
 }
 
-pub fn Run(Args: &ChunkArgs, AesKeys: HashMap<FGuid, AesKey>) -> Result<()>
+pub fn Run(Args: &FChunkArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
 {
     if !Args.Input.exists()
     {
         bail!("Cannot extract from '{}': No such file or directory", Args.Input.display());
     }
 
-    let Options = ContainerOptions { AesKeys, bParseContainerHeader: false };
+    let Options = FContainerOptions { AesKeys, bParseContainerHeader: false };
     let Env = FIoStoreEnvironment::Open(&Args.Input, &Options)?;
     ensure!(!Env.Containers.is_empty(), "No .utoc containers found in '{}'", Args.Input.display());
 

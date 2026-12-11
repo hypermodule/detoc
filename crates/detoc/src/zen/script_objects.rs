@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::{Debug, Formatter};
 use anyhow::Result;
-use crate::io::{BinaryReader, BinaryWriter};
+use crate::io::{FBinaryReader, FBinaryWriter};
 use crate::common::{EMappedNameType, FMappedName, FNameMap};
 use crate::common::hashing::CityHashUtf16WithAsciiMapper;
 
@@ -38,7 +38,7 @@ pub fn ResolveName(&self, Name: FMappedName) -> Cow<'_, str>
     self.GlobalNameMap.Resolve(Name)
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let GlobalNameMap = FNameMap::Read(Ar, EMappedNameType::Global)?;
     let Entries = Ar.ReadTArray(FScriptObjectEntry::Read)?;
@@ -52,7 +52,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { GlobalNameMap, Entries, Lookup })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     self.GlobalNameMap.Write(Ar)?;
     Ar.WriteTArray(&self.Entries, FScriptObjectEntry::Write)?;
@@ -80,7 +80,7 @@ pub struct FScriptObjectEntry
 impl FScriptObjectEntry
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let ObjectName = FMappedName::Read(Ar)?;
     let GlobalIndex = FPackageObjectIndex::Read(Ar)?;
@@ -90,7 +90,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { ObjectName, GlobalIndex, OuterIndex, CdoClassIndex })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     self.ObjectName.Write(Ar)?;
     self.GlobalIndex.Write(Ar)?;
@@ -232,12 +232,12 @@ pub fn ToPackageImportRef(self) -> Option<FPackageImportReference>
     }
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     Ok(Self(Ar.ReadU64()?))
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU64(self.0)
 }
@@ -353,14 +353,14 @@ mod Tests
 
 use std::fs;
 use rstest::rstest;
-use crate::io::BinaryReader;
+use crate::io::FBinaryReader;
 use super::*;
 
 #[test]
 fn TestCanReadScriptObjectsUE5_3() -> Result<()>
 {
     let Bytes = fs::read("tests/UE5_3/ScriptObjects.bin")?;
-    let mut Reader = BinaryReader::New(&Bytes);
+    let mut Reader = FBinaryReader::New(&Bytes);
     let ScriptObjects = FScriptObjectStore::Read(&mut Reader)?;
     assert_eq!(ScriptObjects.Entries.len(), 30_977);
 
@@ -377,10 +377,10 @@ fn TestCanReadScriptObjectsUE5_3() -> Result<()>
 fn TestScriptObjectsRoundTrip(#[case] ScriptObjectsPath: &str) -> Result<()>
 {
     let OriginalBytes = fs::read(ScriptObjectsPath)?;
-    let mut Reader = BinaryReader::New(&OriginalBytes);
+    let mut Reader = FBinaryReader::New(&OriginalBytes);
     let ScriptObjects = FScriptObjectStore::Read(&mut Reader)?;
 
-    let mut BinaryWriter = BinaryWriter::New();
+    let mut BinaryWriter = FBinaryWriter::New();
     ScriptObjects.Write(&mut BinaryWriter)?;
     let NewBytes = BinaryWriter.IntoBytes();
 

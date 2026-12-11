@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use anyhow::{bail, Result, Context};
 use hex::ToHex;
-use crate::io::{BinaryReader, BinaryWriter};
+use crate::io::{FBinaryReader, FBinaryWriter};
 use crate::common::hashing::CityHashUtf16IgnoreAsciiCase;
 
 /*
@@ -39,7 +39,7 @@ pub fn FromString(Value: &str) -> Result<Self>
     Ok(Self { A, B, C, D })
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let A = Ar.ReadU32()?;
     let B = Ar.ReadU32()?;
@@ -49,7 +49,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { A, B, C, D })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU32(self.A)?;
     Ar.WriteU32(self.B)?;
@@ -85,13 +85,13 @@ pub struct FSHAHash([u8; 20]);
 impl FSHAHash
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Hash = Ar.ReadFixedBytes::<20>()?;
     Ok(Self(Hash))
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteBytes(&self.0)?;
     Ok(())
@@ -181,13 +181,13 @@ pub fn Raw(&self) -> u64
     self.0
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let PackageId = Ar.ReadU64()?;
     Ok(Self(PackageId))
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU64(self.0)
 }
@@ -221,13 +221,13 @@ pub fn Raw(&self) -> u64
     self.0
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let IoContainerId = Ar.ReadU64()?;
     Ok(Self(IoContainerId))
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU64(self.0)
 }
@@ -323,13 +323,13 @@ pub fn ToHexString(&self) -> String
     hex::encode(self.Id)
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Id = Ar.ReadFixedBytes::<12>()?;
     Self::FromBytes(Id)
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteBytes(&self.Id)
 }
@@ -467,13 +467,13 @@ pub fn ToRaw(&self) -> i32
     }
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let PackageIndex = Ar.ReadI32()?;
     Ok(FPackageIndex::FromRaw(PackageIndex))
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     let PackageIndex = self.ToRaw();
     Ar.WriteI32(PackageIndex)

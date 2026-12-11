@@ -9,13 +9,13 @@ use fs_err as fs;
 use indicatif::ProgressBar;
 use rayon::prelude::*;
 use detoc::toc::FIoStoreTocResource;
-use detoc::container::{EmptyPak, FIoStoreWriter};
+use detoc::container::{FEmptyPak, FIoStoreWriter};
 use detoc::common::{EIoChunkType, EngineVersion, FIoChunkId};
-use detoc::conversion::{ConvertLegacyToZen, ConvertedZenPackage, FSerializedAssetBundle};
+use detoc::conversion::{ConvertLegacyToZen, FConvertedZenPackage, FSerializedAssetBundle};
 use crate::common::{EngineVersionParser, MakeProgressBar, MakeSpinner, ParallelForEach, ReplaceExtension};
 
 #[derive(Debug, Args)]
-pub struct PackArgs
+pub struct FPackArgs
 {
     /// Input directory containing cooked legacy assets (.uasset + .uexp)
     #[arg(index = 1, value_name = "INPUT_DIR")]
@@ -51,7 +51,7 @@ pub struct PackArgs
     pub bNoParallel: bool,
 }
 
-pub fn Run(Args: &PackArgs) -> Result<()>
+pub fn Run(Args: &FPackArgs) -> Result<()>
 {
     ensure!(Args.Input.is_dir(), "Input path '{}' is not a directory", Args.Input.display());
 
@@ -111,7 +111,7 @@ pub fn Run(Args: &PackArgs) -> Result<()>
         let PakPath = Args.Output.with_extension("pak");
         if !PakPath.exists()
         {
-            EmptyPak::Write(&PakPath, &MountPoint)?;
+            FEmptyPak::Write(&PakPath, &MountPoint)?;
         }
     }
 
@@ -353,7 +353,7 @@ FPackedWorkItem
 struct FPackedWorkItem
 {
     MountedPath: String,
-    Converted: ConvertedZenPackage,
+    Converted: FConvertedZenPackage,
     Ubulk: Option<Vec<u8>>,
     Uptnl: Option<Vec<u8>>,
     Mubulk: Option<Vec<u8>>,

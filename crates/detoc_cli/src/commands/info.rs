@@ -4,19 +4,19 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::Args;
 use detoc::common::FGuid;
-use detoc::io::AesKey;
-use detoc::container::{ContainerOptions, FIoStoreContainer, FIoStoreEnvironment};
+use detoc::io::FAesKey;
+use detoc::container::{FContainerOptions, FIoStoreContainer, FIoStoreEnvironment};
 
 #[derive(Args, Debug)]
-pub struct InfoArgs
+pub struct FInfoArgs
 {
     #[arg(index = 1, value_name = "PATH")]
     pub Path: PathBuf,
 }
 
-pub fn Run(Args: &InfoArgs, AesKeys: HashMap<FGuid, AesKey>, Out: &mut impl Write) -> Result<()>
+pub fn Run(Args: &FInfoArgs, AesKeys: HashMap<FGuid, FAesKey>, Out: &mut impl Write) -> Result<()>
 {
-    let Options = ContainerOptions { AesKeys, bParseContainerHeader: true };
+    let Options = FContainerOptions { AesKeys, bParseContainerHeader: true };
     let bIsDirectory = Args.Path.is_dir();
 
     let Env = FIoStoreEnvironment::Open(&Args.Path, &Options)?;

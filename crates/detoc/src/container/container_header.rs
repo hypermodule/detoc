@@ -1,7 +1,7 @@
 use std::io::SeekFrom;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::{bail, Result};
-use crate::io::{BinaryReader, BinaryWriter};
+use crate::io::{FBinaryReader, FBinaryWriter};
 use crate::common::{EIoContainerHeaderVersion, EMappedNameType, FIoContainerId, FMappedName, FNameMap, FPackageId, FSHAHash};
 
 /*
@@ -15,7 +15,7 @@ pub struct FIoContainerHeader
 {
     pub Version: EIoContainerHeaderVersion,
     pub ContainerId: FIoContainerId,
-    pub Packages: StoreEntries,
+    pub Packages: FStoreEntries,
     pub OptionalSegmentPackageIds: Vec<FPackageId>,
     pub OptionalSegmentStoreEntries: Vec<u8>,
     pub RedirectNameMap: FNameMap,
@@ -44,13 +44,13 @@ pub fn New(Version: EIoContainerHeaderVersion, ContainerId: FIoContainerId) -> S
 
 pub fn FromBytes(Bytes: &[u8]) -> Result<Self>
 {
-    let mut Reader = BinaryReader::New(Bytes);
+    let mut Reader = FBinaryReader::New(Bytes);
     Self::Read(&mut Reader)
 }
 
 pub fn ToBytes(&self) -> Result<Vec<u8>>
 {
-    let mut Writer = BinaryWriter::New();
+    let mut Writer = FBinaryWriter::New();
     self.Write(&mut Writer)?;
     Ok(Writer.IntoBytes())
 }
@@ -109,7 +109,7 @@ pub fn AddPackageRedirect(&mut self, SourcePackageName: &str, RedirectPackageId:
     self.PackageRedirectLookup.insert(SourcePackageId, RedirectPackageId);
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Signature = Ar.ReadU32()?;
     if Signature != Self::MAGIC
@@ -127,7 +127,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
 
     let mut Header = Self::New(Version, ContainerId);
 
-    Header.Packages = StoreEntries::Read(Ar, Version)?;
+    Header.Packages = FStoreEntries::Read(Ar, Version)?;
 
     if Version >= EIoContainerHeaderVersion::OptionalSegmentPackages
     {
@@ -177,7 +177,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Header)
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU32(Self::MAGIC)?;
     self.Version.Write(Ar)?;
@@ -241,14 +241,14 @@ pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
 
 /*
 ================
-StoreEntries
+FStoreEntries
 ================
 */
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct StoreEntries(BTreeMap<FPackageId, FFilePackageStoreEntry>);
+pub struct FStoreEntries(BTreeMap<FPackageId, FFilePackageStoreEntry>);
 
-impl StoreEntries
+impl FStoreEntries
 {
 
 pub fn Get(&self, PackageId: FPackageId) -> Option<&FFilePackageStoreEntry>
@@ -271,12 +271,12 @@ pub fn PackageCount(&self) -> usize
     self.0.len()
 }
 
-pub fn Read(Ar: &mut BinaryReader, Version: EIoContainerHeaderVersion) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, Version: EIoContainerHeaderVersion) -> Result<Self>
 {
     let PackageIds = Ar.ReadTArray(FPackageId::Read)?;
 
     let BytesCount = Ar.ReadU32()? as usize;
-    let mut EntriesAr = BinaryReader::New(Ar.ReadByteSlice(BytesCount)?);
+    let mut EntriesAr = FBinaryReader::New(Ar.ReadByteSlice(BytesCount)?);
 
     let mut Entries = BTreeMap::new();
 
@@ -310,7 +310,7 @@ pub fn Read(Ar: &mut BinaryReader, Version: EIoContainerHeaderVersion) -> Result
 
 pub fn Write(
     &self,
-    Ar: &mut BinaryWriter,
+    Ar: &mut FBinaryWriter,
     Version: EIoContainerHeaderVersion
 ) -> Result<()>
 {
@@ -322,7 +322,7 @@ pub fn Write(
         PackageId.Write(Ar)?;
     }
 
-    let mut EntriesAr = BinaryWriter::New();
+    let mut EntriesAr = FBinaryWriter::New();
 
     // Pass 1: Reserve entry header table
     for Entry in Entries.values()
@@ -355,7 +355,7 @@ pub fn Write(
     Ok(())
 }
 
-} // impl StoreEntries
+} // impl FStoreEntries
 
 /*
 ================
@@ -390,7 +390,7 @@ pub struct FIoContainerHeaderLocalizedPackage
 impl FIoContainerHeaderLocalizedPackage
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let SourcePackageId = FPackageId::Read(Ar)?;
     let SourcePackageName = FMappedName::Read(Ar)?;
@@ -398,7 +398,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { SourcePackageId, SourcePackageName })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     self.SourcePackageId.Write(Ar)?;
     self.SourcePackageName.Write(Ar)?;
@@ -425,7 +425,7 @@ pub struct FIoContainerHeaderPackageRedirect
 impl FIoContainerHeaderPackageRedirect
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let SourcePackageId = FPackageId::Read(Ar)?;
     let TargetPackageId = FPackageId::Read(Ar)?;
@@ -434,7 +434,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { SourcePackageId, TargetPackageId, SourcePackageName })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     self.SourcePackageId.Write(Ar)?;
     self.TargetPackageId.Write(Ar)?;
@@ -461,7 +461,7 @@ pub struct FIoContainerHeaderSoftPackageReferences
 impl FIoContainerHeaderSoftPackageReferences
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let PackageIds = Ar.ReadTArray(FPackageId::Read)?;
     let PackageIndices = Ar.ReadByteTArray()?;
@@ -469,7 +469,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { PackageIds, PackageIndices })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteTArray(&self.PackageIds, FPackageId::Write)?;
     Ar.WriteByteTArray(&self.PackageIndices)?;
@@ -495,7 +495,7 @@ struct FIoContainerHeaderSerialInfo
 impl FIoContainerHeaderSerialInfo
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Offset = Ar.ReadI64()?;
     let Size = Ar.ReadI64()?;
@@ -503,7 +503,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { Offset, Size })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteI64(self.Offset)?;
     Ar.WriteI64(self.Size)?;
@@ -519,7 +519,7 @@ Serialization helpers
 ================
 */
 
-impl BinaryReader<'_>
+impl FBinaryReader<'_>
 {
 
 fn ReadCArrayView<T, F>(&mut self, ReadElem: F) -> Result<Vec<T>>
@@ -544,7 +544,7 @@ where
 
 } // impl BinaryReader<'_>
 
-impl BinaryWriter
+impl FBinaryWriter
 {
 
 fn WriteCArrayView<T, F>(&mut self, Slice: &[T], WriteElem: F) -> Result<()>

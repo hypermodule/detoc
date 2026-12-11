@@ -1,7 +1,7 @@
 use std::fmt::{Display, Formatter};
 use anyhow::{Result, bail};
 use crate::common::FGuid;
-use crate::io::{BinaryReader, BinaryWriter};
+use crate::io::{FBinaryReader, FBinaryWriter};
 
 /*
 ================
@@ -117,7 +117,7 @@ pub enum EIoStoreTocVersion
 impl EIoStoreTocVersion
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     match Ar.ReadU8()?
     {
@@ -130,7 +130,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     }
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU8(*self as u8)
 }
@@ -159,7 +159,7 @@ pub enum EIoContainerHeaderVersion
 impl EIoContainerHeaderVersion
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     match Ar.ReadI32()?
     {
@@ -172,7 +172,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     }
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteI32(*self as i32)
 }
@@ -223,7 +223,7 @@ pub fn Infer(ContainerHeaderVersion: EIoContainerHeaderVersion, PackageFileVersi
     }
 }
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     match Ar.ReadU32()?
     {
@@ -235,7 +235,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     }
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU32(*self as u32)
 }
@@ -273,7 +273,7 @@ pub fn IsUE5(&self) -> bool
         self.FileVersionUE5 >= EUnrealEngineObjectUE5Version::InitialVersion as i32
 }
     
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let FileVersionUE4 = Ar.ReadI32()?;
     let FileVersionUE5 = Ar.ReadI32()?;
@@ -281,7 +281,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { FileVersionUE4, FileVersionUE5 })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteI32(self.FileVersionUE4)?;
     Ar.WriteI32(self.FileVersionUE5)?;
@@ -360,7 +360,7 @@ pub struct FCustomVersion
 impl FCustomVersion
 {
 
-pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
     let Key = FGuid::Read(Ar)?;
     let Version = Ar.ReadI32()?;
@@ -368,7 +368,7 @@ pub fn Read(Ar: &mut BinaryReader) -> Result<Self>
     Ok(Self { Key, Version })
 }
 
-pub fn Write(&self, Ar: &mut BinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     self.Key.Write(Ar)?;
     Ar.WriteI32(self.Version)?;
