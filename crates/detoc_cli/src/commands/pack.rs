@@ -1,12 +1,18 @@
+use std::cmp;
 use std::path::{Path, PathBuf};
-use anyhow::{bail, ensure, Result};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::io::ErrorKind;
+use anyhow::{bail, ensure, Result, Error};
 use clap::Args;
 use fs_err as fs;
+use indicatif::ProgressBar;
+use rayon::prelude::*;
 use detoc::toc::FIoStoreTocResource;
 use detoc::container::{EmptyPak, FIoStoreWriter};
 use detoc::common::{EIoChunkType, EngineVersion, FIoChunkId};
 use detoc::conversion::{ConvertLegacyToZen, ConvertedZenPackage, FSerializedAssetBundle};
-use crate::common::{EngineVersionParser, ReplaceExtension};
+use crate::common::{EngineVersionParser, MakeProgressBar, MakeSpinner, ParallelForEach, ReplaceExtension};
 
 #[derive(Debug, Args)]
 pub struct PackArgs
@@ -54,7 +60,11 @@ pub fn Run(Args: &PackArgs) -> Result<()>
 
     let MountPoint = NormalizeMountPoint(&Args.MountPoint);
 
-    let Targets = GatherTargets(&Args.Input, &MountPoint, &Args.Filters)?;
+    let TargetSpinner = MakeSpinner("Scanning input directory for assets...");
+    let Targets = GatherTargets(&Args.Input, &MountPoint, &Args.Filters);
+    TargetSpinner.finish_and_clear();
+
+    let Targets = Targets?;
     if Targets.is_empty()
     {
         eprintln!("No matching assets found.");
@@ -80,31 +90,23 @@ pub fn Run(Args: &PackArgs) -> Result<()>
         )?)
     };
 
-    let mut SuccessCount = 0;
-
-    for Target in &Targets
+    let Progress = MakeProgressBar(Targets.len());
+    let SuccessCount = match (Writer.as_mut(), Args.bNoParallel)
     {
-        match ConvertTarget(Target, Args.Version)
-        {
-            Ok(Item) =>
-            {
-                if let Some(Writer) = Writer.as_mut()
-                {
-                    WriteConvertedPackage(Writer, Item)?;
-                }
+        (None, _) => Ok(RunDryRun(&Targets, Args.Version, !Args.bNoParallel, &Progress)),
+        (Some(Writer), true) => RunSequential(&Targets, Args.Version, Writer, &Progress),
+        (Some(Writer), false) => RunParallel(&Targets, Args.Version, Writer, &Progress),
+    };
+    Progress.finish_and_clear();
 
-                SuccessCount += 1;
-            }
-            Err(Error) =>
-            {
-                eprintln!("ERROR {}: {:#}", Target.RelPath.display(), Error);
-            }
-        }
-    }
+    let SuccessCount = SuccessCount?;
 
     if let Some(Writer) = Writer
     {
-        Writer.Finalize()?;
+        let FinalizeSpinner = MakeSpinner("Finalizing container...");
+        let FinalizeResult = Writer.Finalize();
+        FinalizeSpinner.finish_and_clear();
+        FinalizeResult?;
 
         let PakPath = Args.Output.with_extension("pak");
         if !PakPath.exists()
@@ -130,6 +132,124 @@ pub fn Run(Args: &PackArgs) -> Result<()>
     }
 
     Ok(())
+}
+
+type SuccessCount = usize;
+
+fn RunDryRun(
+    Targets: &[FPackTarget],
+    Version: EngineVersion,
+    bParallel: bool,
+    Progress: &ProgressBar
+) -> SuccessCount
+{
+    let SuccessCount = AtomicUsize::new(0);
+
+    ParallelForEach(bParallel, Targets, |Target| {
+        match ConvertTarget(Target, Version)
+        {
+            Ok(_) =>
+            {
+                SuccessCount.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(Error) =>
+            {
+                Progress.println(format!("ERROR {}: {:#}", Target.RelPath.display(), Error));
+            }
+        }
+
+        Progress.inc(1);
+    });
+
+    SuccessCount.load(Ordering::Relaxed)
+}
+
+fn RunSequential(
+    Targets: &[FPackTarget],
+    Version: EngineVersion,
+    Writer: &mut FIoStoreWriter,
+    Progress: &ProgressBar
+) -> Result<SuccessCount>
+{
+    let mut SuccessCount = 0;
+
+    for Target in Targets
+    {
+        match ConvertTarget(Target, Version)
+        {
+            Ok(Item) =>
+            {
+                WriteConvertedPackage(Writer, Item)?;
+                SuccessCount += 1;
+            }
+            Err(Error) =>
+            {
+                Progress.println(format!("ERROR {}: {:#}", Target.RelPath.display(), Error));
+            }
+        }
+
+        Progress.inc(1);
+    }
+
+    Ok(SuccessCount)
+}
+
+fn RunParallel(
+    Targets: &[FPackTarget],
+    Version: EngineVersion,
+    Writer: &mut FIoStoreWriter,
+    Progress: &ProgressBar
+) -> Result<SuccessCount>
+{
+    let (Tx, Rx) = mpsc::sync_channel::<FPackedWorkItem>(cmp::max(2, rayon::current_num_threads() * 2));
+
+    let mut SuccessCount = 0;
+    let AbortFlag = AtomicBool::new(false);
+    let mut WriterError: Option<Error> = None;
+
+    rayon::in_place_scope(|Scope| {
+        Scope.spawn(|_| {
+            Targets.par_iter().for_each_with(Tx, |WorkerTx, Target| {
+                if AbortFlag.load(Ordering::Relaxed)
+                {
+                    return;
+                }
+
+                match ConvertTarget(Target, Version)
+                {
+                    Ok(Item) =>
+                    {
+                        let _ = WorkerTx.send(Item);
+                    }
+                    Err(Error) =>
+                    {
+                        Progress.println(format!("ERROR {}: {:#}", Target.RelPath.display(), Error));
+                        Progress.inc(1);
+                    }
+                }
+            });
+        });
+
+        for Item in Rx
+        {
+            if let Err(Error) = WriteConvertedPackage(Writer, Item)
+            {
+                AbortFlag.store(true, Ordering::Relaxed);
+                WriterError = Some(Error);
+                break;
+            }
+
+            SuccessCount += 1;
+            Progress.inc(1);
+        }
+    });
+
+    if let Some(Error) = WriterError
+    {
+        return Err(Error);
+    }
+
+    Ok(SuccessCount)
 }
 
 fn NormalizeMountPoint(MountPoint: &str) -> String
@@ -246,7 +366,7 @@ fn ReadAssetBundle(UassetPath: &Path) -> Result<FSerializedAssetBundle>
         match fs::read(Path)
         {
             Ok(Bytes) => Ok(Some(Bytes)),
-            Err(Error) if Error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(Error) if Error.kind() == ErrorKind::NotFound => Ok(None),
             Err(Error) => Err(Error.into()),
         }
     }

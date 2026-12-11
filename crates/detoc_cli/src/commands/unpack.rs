@@ -1,17 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
-use anyhow::{bail, Result, ensure, Context};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, ValueEnum};
-use rayon::prelude::*;
 use fs_err as fs;
-use indicatif::{ProgressBar, ProgressStyle};
-use detoc::io::AesKey;
-use detoc::container::{ContainerOptions, FIoStoreEnvironment};
 use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
+use detoc::container::{ContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
-use crate::common::EngineVersionParser;
+use detoc::io::AesKey;
+use crate::common::{EngineVersionParser, MakeProgressBar, MakeSpinner, ParallelForEach};
 
 #[derive(Debug, Args)]
 pub struct UnpackArgs
@@ -342,45 +339,6 @@ fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<Un
     Ok(Targets)
 }
 
-fn ParallelForEach<F, T>(bParallel: bool, Targets: &[T], Work: F)
-where
-    F: Fn(&T) + Sync + Send,
-    T: Sync,
-{
-    if bParallel
-    {
-        Targets.par_iter().for_each(Work);
-    }
-    else
-    {
-        Targets.iter().for_each(Work);
-    }
-}
-
-/*
-================
-Progress bar
-================
-*/
-
-fn MakeSpinner(Message: &str) -> ProgressBar
-{
-    let Spinner = ProgressBar::new_spinner();
-    Spinner.set_style(ProgressStyle::with_template("{spinner:.cyan} {msg}").unwrap());
-    Spinner.set_message(Message.to_string());
-    Spinner.enable_steady_tick(Duration::from_millis(80));
-    Spinner
-}
-
-fn MakeProgressBar(Total: usize) -> ProgressBar
-{
-    const Template: &str = "{spinner:.green} [{elapsed_precise}] [{wide_bar:.cyan/blue}] {pos}/{len} ({eta})";
-
-    let Bar = ProgressBar::new(Total as u64);
-    Bar.set_style(ProgressStyle::with_template(Template).unwrap().progress_chars("#-"));
-    Bar
-}
-
 /*
 ================
 UnpackFormat
@@ -416,11 +374,10 @@ Tests
 #[cfg(test)]
 mod Tests
 {
+    use super::*;
+    use rstest::rstest;
 
-use rstest::rstest;
-use super::*;
-
-#[rstest]
+    #[rstest]
 #[case("../../../Game/Content/Foo.uasset", PathBuf::from("Game/Content/Foo.uasset"))]
 #[case("../../../../Game/Plugins/DLC/Content/Bar.uasset", PathBuf::from("Game/Plugins/DLC/Content/Bar.uasset"))]
 #[case("../Foo.uasset", PathBuf::from("Foo.uasset"))]
