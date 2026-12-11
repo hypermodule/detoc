@@ -9,10 +9,7 @@ pub const ENGINE_VERSIONS: [&str; 9] = ["UE5_0", "UE5_1", "UE5_2", "UE5_3", "UE5
 
 pub fn EngineVersionParser() -> ValueParser
 {
-    ValueParser::from(
-        PossibleValuesParser::new(ENGINE_VERSIONS)
-            .try_map(|Val| EEngineVersion::FromString(&Val))
-    )
+    ValueParser::from(PossibleValuesParser::new(ENGINE_VERSIONS).try_map(|Val| EEngineVersion::FromString(&Val)))
 }
 
 pub fn ReplaceExtension(SlashPath: &str, NewExt: &str) -> Result<String>

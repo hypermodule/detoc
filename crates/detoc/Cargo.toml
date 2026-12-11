@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 flate2.workspace = true
-oozextract.workspace = true
+oodle_loader.workspace = true
 zstd.workspace = true
 lz4_flex.workspace = true
 aes.workspace = true

@@ -1,15 +1,9 @@
-use std::cell::RefCell;
 use std::io::Write;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use flate2::{Compression as ZlibCompression, Decompress as ZlibDecompressor, FlushDecompress};
 use flate2::write::ZlibEncoder;
-use oozextract::Extractor as OozExtractor;
+use oodle_loader::{CompressionLevel as OodleCompressionLevel, Compressor as OodleCompressor};
 use zstd::stream::Encoder as ZstdEncoder;
-
-thread_local!
-{
-    static OOZ_EXTRACTOR: RefCell<OozExtractor> = RefCell::new(OozExtractor::new());
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ECompressionMethod
@@ -33,7 +27,7 @@ pub fn FromString(MethodName: &str) -> Result<ECompressionMethod>
         "ZSTD" => Ok(ECompressionMethod::Zstd),
         "LZ4" => Ok(ECompressionMethod::LZ4),
         "OODLE" => Ok(ECompressionMethod::Oodle),
-        _ => bail!("Unknown compression method: '{}'", MethodName),
+        _ => bail!("Unsupported compression method: '{}'", MethodName),
     }
 }
 
@@ -54,7 +48,7 @@ pub fn Compress<W: Write>(&self, Input: &[u8], mut Output: W) -> Result<()>
     {
         ECompressionMethod::Zlib =>
         {
-            let mut Encoder = ZlibEncoder::new(Output, ZlibCompression::best());
+            let mut Encoder = ZlibEncoder::new(Output, ZlibCompression::default());
             Encoder.write_all(Input)?;
             Encoder.finish()?;
         }
@@ -71,7 +65,8 @@ pub fn Compress<W: Write>(&self, Input: &[u8], mut Output: W) -> Result<()>
         }
         ECompressionMethod::Oodle =>
         {
-            bail!("Oodle compression is currently not supported");
+            let Buf = oodle_loader::oodle()?.compress(Input, OodleCompressor::Kraken, OodleCompressionLevel::Normal)?;
+            Output.write_all(&Buf)?;
         }
     }
 
@@ -89,8 +84,7 @@ pub fn Decompress(&self, Input: &[u8], Output: &mut [u8]) -> Result<()>
 
             if Decompressor.total_out() != Output.len() as u64
             {
-                bail!("Zlib decompression failed: expected {} bytes but got {}",
-                    Output.len(), Decompressor.total_out());
+                bail!("Zlib decompression failed: expected {} bytes but got {}", Output.len(), Decompressor.total_out());
             }
         }
         ECompressionMethod::Zstd =>
@@ -99,8 +93,7 @@ pub fn Decompress(&self, Input: &[u8], Output: &mut [u8]) -> Result<()>
 
             if DecompressedSize != Output.len()
             {
-                bail!("Zstd decompression failed: expected {} bytes but got {}",
-                    Output.len(), DecompressedSize);
+                bail!("Zstd decompression failed: expected {} bytes but got {}", Output.len(), DecompressedSize);
             }
         }
         ECompressionMethod::LZ4 =>
@@ -109,20 +102,16 @@ pub fn Decompress(&self, Input: &[u8], Output: &mut [u8]) -> Result<()>
 
             if DecompressedSize != Output.len()
             {
-                bail!("LZ4 decompression failed: expected {} bytes but got {}",
-                    Output.len(), DecompressedSize);
+                bail!("LZ4 decompression failed: expected {} bytes but got {}", Output.len(), DecompressedSize);
             }
         }
         ECompressionMethod::Oodle =>
         {
-            let DecompressedSize = OOZ_EXTRACTOR
-                .with_borrow_mut(|extractor| extractor.read_from_slice(Input, Output))
-                .context("Oodle decompression failed")?;
+            let Status = oodle_loader::oodle()?.decompress(Input, Output);
 
-            if DecompressedSize != Output.len()
+            if Status < 0 || Status as usize != Output.len()
             {
-                bail!("Oodle decompression failed: expected {} bytes but got {}",
-                    Output.len(), DecompressedSize);
+                bail!("Oodle decompression failed: expected {} bytes but got {}", Output.len(), Status);
             }
         }
     }

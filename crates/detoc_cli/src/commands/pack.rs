@@ -1,17 +1,16 @@
-use std::cmp;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::Mutex;
 use std::io::ErrorKind;
 use anyhow::{bail, ensure, Result, Error};
-use clap::Args;
+use clap::{Args, ValueEnum};
 use fs_err as fs;
 use indicatif::ProgressBar;
-use rayon::prelude::*;
 use detoc::toc::FIoStoreTocResource;
 use detoc::container::{FEmptyPak, FIoStoreWriter};
 use detoc::common::{EIoChunkType, EEngineVersion, FIoChunkId};
 use detoc::conversion::{ConvertLegacyToZen, FConvertedZenPackage, FSerializedAssetBundle};
+use detoc::io::ECompressionMethod;
 use crate::common::{EngineVersionParser, MakeProgressBar, MakeSpinner, ParallelForEach, ReplaceExtension};
 
 #[derive(Debug, Args)]
@@ -37,6 +36,10 @@ pub struct FPackArgs
     /// Only pack assets whose relative path contains SUBSTRING
     #[arg(short = 'f', long = "filter", value_name = "SUBSTRING")]
     pub Filters: Vec<String>,
+
+    /// Container compression method
+    #[arg(short = 'c', long = "compression", ignore_case = true, value_enum, default_value_t = EPackCompression::None)]
+    pub CompressionMethod: EPackCompression,
     
     /// Container mount point
     #[arg(long = "mount-point", default_value = FIoStoreTocResource::DEFAULT_MOUNT_POINT)]
@@ -50,6 +53,31 @@ pub struct FPackArgs
     #[arg(long = "no-parallel")]
     pub bNoParallel: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum EPackCompression
+{
+    None,
+    Zlib,
+    Lz4,
+    Oodle,
+}
+
+impl EPackCompression
+{
+
+fn IntoMethod(self) -> Option<ECompressionMethod>
+{
+    match self
+    {
+        EPackCompression::None => None,
+        EPackCompression::Zlib => Some(ECompressionMethod::Zlib),
+        EPackCompression::Lz4 => Some(ECompressionMethod::LZ4),
+        EPackCompression::Oodle => Some(ECompressionMethod::Oodle),
+    }
+}
+
+} // impl EPackCompression
 
 pub fn Run(Args: &FPackArgs) -> Result<()>
 {
@@ -71,7 +99,7 @@ pub fn Run(Args: &FPackArgs) -> Result<()>
         return Ok(());
     }
 
-    let mut Writer = if Args.bDryRun
+    let Writer = if Args.bDryRun
     {
         None
     }
@@ -87,16 +115,12 @@ pub fn Run(Args: &FPackArgs) -> Result<()>
             Args.Version.TocVersion(),
             Args.Version.ContainerHeaderVersion(),
             &MountPoint,
+            Args.CompressionMethod.IntoMethod()
         )?)
     };
 
     let Progress = MakeProgressBar(Targets.len());
-    let SuccessCount = match (Writer.as_mut(), Args.bNoParallel)
-    {
-        (None, _) => Ok(RunDryRun(&Targets, Args.Version, !Args.bNoParallel, &Progress)),
-        (Some(Writer), true) => RunSequential(&Targets, Args.Version, Writer, &Progress),
-        (Some(Writer), false) => RunParallel(&Targets, Args.Version, Writer, &Progress),
-    };
+    let SuccessCount = PackTargets(&Targets, Args.Version, Writer.as_ref(), !Args.bNoParallel, &Progress);
     Progress.finish_and_clear();
 
     let SuccessCount = SuccessCount?;
@@ -216,26 +240,46 @@ fn GatherTargets(InputDir: &Path, MountPoint: &str, Filters: &[String]) -> Resul
 
 /*
 ================
-Run methods
+Package processing
 ================
 */
 
-type SuccessCount = usize;
-
-fn RunDryRun(
+fn PackTargets(
     Targets: &[FPackTarget],
     Version: EEngineVersion,
+    Writer: Option<&FIoStoreWriter>,
     bParallel: bool,
-    Progress: &ProgressBar
-) -> SuccessCount
+    Progress: &ProgressBar,
+) -> Result<usize>
 {
     let SuccessCount = AtomicUsize::new(0);
+    let AbortFlag = AtomicBool::new(false);
+    let WriterError: Mutex<Option<Error>> = Mutex::new(None);
 
     ParallelForEach(bParallel, Targets, |Target| {
+        if AbortFlag.load(Ordering::Relaxed)
+        {
+            return;
+        }
+
         match ConvertTarget(Target, Version)
         {
-            Ok(_) =>
+            Ok((Bundle, Converted)) =>
             {
+                if let Some(Writer) = Writer
+                {
+                    if let Err(Error) = WriteConvertedPackage(Writer, Target, &Bundle, Converted)
+                    {
+                        AbortFlag.store(true, Ordering::Relaxed);
+                        let mut Slot = WriterError.lock().unwrap();
+                        if Slot.is_none()
+                        {
+                            *Slot = Some(Error);
+                        }
+                        return;
+                    }
+                }
+
                 SuccessCount.fetch_add(1, Ordering::Relaxed);
             }
             Err(Error) =>
@@ -247,125 +291,23 @@ fn RunDryRun(
         Progress.inc(1);
     });
 
-    SuccessCount.load(Ordering::Relaxed)
-}
-
-fn RunSequential(
-    Targets: &[FPackTarget],
-    Version: EEngineVersion,
-    Writer: &mut FIoStoreWriter,
-    Progress: &ProgressBar
-) -> Result<SuccessCount>
-{
-    let mut SuccessCount = 0;
-
-    for Target in Targets
-    {
-        match ConvertTarget(Target, Version)
-        {
-            Ok(Item) =>
-            {
-                WriteConvertedPackage(Writer, Item)?;
-                SuccessCount += 1;
-            }
-            Err(Error) =>
-            {
-                Progress.println(format!("ERROR {}: {:#}", Target.RelPath.display(), Error));
-            }
-        }
-
-        Progress.inc(1);
-    }
-
-    Ok(SuccessCount)
-}
-
-fn RunParallel(
-    Targets: &[FPackTarget],
-    Version: EEngineVersion,
-    Writer: &mut FIoStoreWriter,
-    Progress: &ProgressBar
-) -> Result<SuccessCount>
-{
-    let (Tx, Rx) = mpsc::sync_channel::<FPackedWorkItem>(cmp::max(2, rayon::current_num_threads() * 2));
-
-    let mut SuccessCount = 0;
-    let AbortFlag = AtomicBool::new(false);
-    let mut WriterError: Option<Error> = None;
-
-    rayon::in_place_scope(|Scope| {
-        Scope.spawn(|_| {
-            Targets.par_iter().for_each_with(Tx, |WorkerTx, Target| {
-                if AbortFlag.load(Ordering::Relaxed)
-                {
-                    return;
-                }
-
-                match ConvertTarget(Target, Version)
-                {
-                    Ok(Item) =>
-                    {
-                        let _ = WorkerTx.send(Item);
-                    }
-                    Err(Error) =>
-                    {
-                        Progress.println(format!("ERROR {}: {:#}", Target.RelPath.display(), Error));
-                        Progress.inc(1);
-                    }
-                }
-            });
-        });
-
-        for Item in Rx
-        {
-            if let Err(Error) = WriteConvertedPackage(Writer, Item)
-            {
-                AbortFlag.store(true, Ordering::Relaxed);
-                WriterError = Some(Error);
-                break;
-            }
-
-            SuccessCount += 1;
-            Progress.inc(1);
-        }
-    });
-
-    if let Some(Error) = WriterError
+    if let Some(Error) = WriterError.into_inner().unwrap()
     {
         return Err(Error);
     }
 
-    Ok(SuccessCount)
+    Ok(SuccessCount.load(Ordering::Relaxed))
 }
 
-/*
-================
-Package processing
-================
-*/
-
-struct FPackedWorkItem
-{
-    MountedPath: String,
-    Converted: FConvertedZenPackage,
-    Ubulk: Option<Vec<u8>>,
-    Uptnl: Option<Vec<u8>>,
-    Mubulk: Option<Vec<u8>>,
-}
-
-fn ConvertTarget(Target: &FPackTarget, EngineVersion: EEngineVersion) -> Result<FPackedWorkItem>
+fn ConvertTarget(
+    Target: &FPackTarget,
+    EngineVersion: EEngineVersion
+) -> Result<(FSerializedAssetBundle, FConvertedZenPackage)>
 {
     let Bundle = ReadAssetBundle(&Target.AbsPath)?;
     let Converted = ConvertLegacyToZen(&Bundle, EngineVersion)?;
 
-    Ok(FPackedWorkItem
-    {
-        MountedPath: Target.MountedPath.clone(),
-        Converted,
-        Ubulk: Bundle.Ubulk,
-        Uptnl: Bundle.Uptnl,
-        Mubulk: Bundle.Mubulk,
-    })
+    Ok((Bundle, Converted))
 }
 
 fn ReadAssetBundle(UassetPath: &Path) -> Result<FSerializedAssetBundle>
@@ -389,37 +331,35 @@ fn ReadAssetBundle(UassetPath: &Path) -> Result<FSerializedAssetBundle>
     Ok(FSerializedAssetBundle { Uasset, Uexp, Ubulk, Uptnl, Mubulk })
 }
 
-fn WriteConvertedPackage(Writer: &mut FIoStoreWriter, Item: FPackedWorkItem) -> Result<()>
+fn WriteConvertedPackage(
+    Writer: &FIoStoreWriter,
+    Target: &FPackTarget,
+    Bundle: &FSerializedAssetBundle,
+    Converted: FConvertedZenPackage
+) -> Result<()>
 {
-    let PackageId = Item.Converted.PackageId;
-
-    let MainChunkId = FIoChunkId::FromPackageId(PackageId, 0, EIoChunkType::ExportBundleData);
-    Writer.WritePackageChunk(
-        MainChunkId,
-        &Item.Converted.PackageData,
-        Item.Converted.StoreEntry,
-        Some(&Item.MountedPath)
-    )?;
+    let MainChunkId = FIoChunkId::FromPackageId(Converted.PackageId, 0, EIoChunkType::ExportBundleData);
+    Writer.WritePackageChunk(MainChunkId, &Converted.PackageData, Converted.StoreEntry, Some(&Target.MountedPath))?;
 
     // For /L10N/<Culture>/ packages
-    if let Some(SourcePackageName) = Item.Converted.SourcePackageName.as_deref()
+    if let Some(SourcePackageName) = Converted.SourcePackageName.as_deref()
     {
         Writer.AddLocalizedPackage(SourcePackageName);
     }
 
     let BulkFiles = [
-        (Item.Ubulk, EIoChunkType::BulkData, "ubulk"),
-        (Item.Uptnl, EIoChunkType::OptionalBulkData, "uptnl"),
-        (Item.Mubulk, EIoChunkType::MemoryMappedBulkData, "m.ubulk"),
+        (&Bundle.Ubulk, EIoChunkType::BulkData, "ubulk"),
+        (&Bundle.Uptnl, EIoChunkType::OptionalBulkData, "uptnl"),
+        (&Bundle.Mubulk, EIoChunkType::MemoryMappedBulkData, "m.ubulk"),
     ];
 
     for (OptBytes, ChunkType, Ext) in BulkFiles
     {
         if let Some(Bytes) = OptBytes
         {
-            let ChunkId = FIoChunkId::FromPackageId(PackageId, 0, ChunkType);
-            let BulkFilePath = ReplaceExtension(&Item.MountedPath, Ext)?;
-            Writer.WriteChunk(ChunkId, &Bytes, Some(&BulkFilePath))?;
+            let ChunkId = FIoChunkId::FromPackageId(Converted.PackageId, 0, ChunkType);
+            let MountedPath = ReplaceExtension(&Target.MountedPath, Ext)?;
+            Writer.WriteChunk(ChunkId, Bytes, Some(&MountedPath))?;
         }
     }
 

@@ -112,6 +112,17 @@ pub fn AddChunkEntry(
     Ok(EntryIndex)
 }
 
+pub fn AddCompressionMethod(&mut self, Method: ECompressionMethod) -> Result<u8>
+{
+    if let Some(Index) = self.CompressionMethods.iter().position(|&Existing| Existing == Method)
+    {
+        return Ok((Index + 1).try_into()?);
+    }
+
+    self.CompressionMethods.push(Method);
+    Ok(self.CompressionMethods.len().try_into()?)
+}
+
 pub fn ReadFromFile<P: AsRef<Path>>(Path: P, AesKeys: &HashMap<FGuid, FAesKey>) -> Result<Self>
 {
     let Bytes = fs::read(&Path)
