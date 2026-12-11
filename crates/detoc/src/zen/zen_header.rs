@@ -78,7 +78,7 @@ pub fn Read(
 
     let CellImportMapOffset: i32;
     let _CellExportMapOffset: i32;
-    if ContainerHeaderVersion >= EIoContainerHeaderVersion::SoftPackageReferencesOffset
+    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::VerseCells as i32
     {
         CellImportMapOffset = Ar.ReadI32()?;
         _CellExportMapOffset = Ar.ReadI32()?;
