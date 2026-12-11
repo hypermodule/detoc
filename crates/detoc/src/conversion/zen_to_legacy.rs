@@ -77,13 +77,13 @@ fn SerializeAssetBundle(
 {
     // .uasset
     let mut AssetWriter = FBinaryWriter::New();
-    LegacyHeader.Write(&mut AssetWriter, Some(ZenHeader.Summary.CookedHeaderSize as usize))?;
+    LegacyHeader.Write(&mut AssetWriter, Ctx.EngineVersion, Some(ZenHeader.Summary.CookedHeaderSize as usize))?;
     let Uasset = AssetWriter.IntoBytes();
 
     // .uexp
     let RawPackageBytes = Ctx.ReadPackageChunk(PackageId, EIoChunkType::ExportBundleData)?;
     let bNeedToRebuildExports = !ZenHeader.ExportBundleHeaders.is_empty();
-    let Uexp = if bNeedToRebuildExports
+    let mut Uexp = if bNeedToRebuildExports
     {
         RebuildExports(ZenHeader, &LegacyHeader.Exports, &RawPackageBytes)?
     }
@@ -91,6 +91,11 @@ fn SerializeAssetBundle(
     {
         RawPackageBytes[ZenHeader.Summary.HeaderSize as usize..].to_vec()
     };
+
+    if !Ctx.EngineVersion.HasZenTrailingMagic()
+    {
+        Uexp.extend_from_slice(&FLegacyPackageFileSummary::MAGIC.to_le_bytes());
+    }
 
     // .ubulk, .uptnl, .m.ubulk
     let Ubulk = Ctx.TryReadPackageChunk(PackageId, EIoChunkType::BulkData)?;
@@ -145,8 +150,6 @@ fn RebuildExports(
     {
         Output.extend_from_slice(&RawPackageBytes[EndOfLastBundle..]);
     }
-
-    Output.extend_from_slice(&FLegacyPackageFileSummary::MAGIC.to_le_bytes());
 
     Ok(Output)
 }
@@ -711,6 +714,7 @@ fn ToObjectImport(&self, ToPackageIndex: impl Fn(TempIndex) -> FPackageIndex) ->
         OuterIndex: self.OuterIndex.map_or(FPackageIndex::Null, ToPackageIndex),
         ObjectName: self.ObjectName,
         bIsOptional: false,
+        PackageName: self.ObjectName,
     }
 }
 
@@ -1073,22 +1077,21 @@ Tests
 mod Tests
 {
 
-use crate::common::EngineVersion;
+use crate::common::EEngineVersion;
 use crate::container::{FContainerOptions, FIoStoreEnvironment};
 use super::*;
 
 #[test]
 fn TestDebug() -> Result<()>
 {
-    let EngineVersion = EngineVersion::UE5_4;
-    let PackageFileVersion = EngineVersion.PackageFileVersion();
+    let EngineVersion = EEngineVersion::UE5_4;
 
-    let PakPath = "/home/hyper/Documents/Unreal Projects/ThirdPersonBpUE5_4/Linux/ThirdPersonBpUE5_4/Content/Paks/";
+    let PakPath = "tests/UE5_4/ContainerExample";
     let Env = FIoStoreEnvironment::Open(PakPath, &FContainerOptions::default())?;
 
-    let PackageId = FPackageId::FromName("/Game/LevelPrototyping/Materials/MI_Shiny_Green");
+    let PackageId = FPackageId::FromName("/Game/Blueprints/BP_CubeActor");
 
-    let Ctx = FZenPackageContext::Build(&Env, PackageFileVersion, &[PackageId])?;
+    let Ctx = FZenPackageContext::Build(&Env, EngineVersion, &[PackageId])?;
 
     let ZenHeader = Ctx.Lookup(PackageId)?;
 

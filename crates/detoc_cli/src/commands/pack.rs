@@ -10,7 +10,7 @@ use indicatif::ProgressBar;
 use rayon::prelude::*;
 use detoc::toc::FIoStoreTocResource;
 use detoc::container::{FEmptyPak, FIoStoreWriter};
-use detoc::common::{EIoChunkType, EngineVersion, FIoChunkId};
+use detoc::common::{EIoChunkType, EEngineVersion, FIoChunkId};
 use detoc::conversion::{ConvertLegacyToZen, FConvertedZenPackage, FSerializedAssetBundle};
 use crate::common::{EngineVersionParser, MakeProgressBar, MakeSpinner, ParallelForEach, ReplaceExtension};
 
@@ -28,7 +28,7 @@ pub struct FPackArgs
         required = true,
         value_parser = EngineVersionParser()
     )]
-    pub Version: EngineVersion,
+    pub Version: EEngineVersion,
 
     /// Output .utoc file path (matching .ucas and .pak will be created next to it)
     #[arg(short = 'o', long = "output", default_value = "./DetocOutput.utoc")]
@@ -224,7 +224,7 @@ type SuccessCount = usize;
 
 fn RunDryRun(
     Targets: &[FPackTarget],
-    Version: EngineVersion,
+    Version: EEngineVersion,
     bParallel: bool,
     Progress: &ProgressBar
 ) -> SuccessCount
@@ -252,7 +252,7 @@ fn RunDryRun(
 
 fn RunSequential(
     Targets: &[FPackTarget],
-    Version: EngineVersion,
+    Version: EEngineVersion,
     Writer: &mut FIoStoreWriter,
     Progress: &ProgressBar
 ) -> Result<SuccessCount>
@@ -282,7 +282,7 @@ fn RunSequential(
 
 fn RunParallel(
     Targets: &[FPackTarget],
-    Version: EngineVersion,
+    Version: EEngineVersion,
     Writer: &mut FIoStoreWriter,
     Progress: &ProgressBar
 ) -> Result<SuccessCount>
@@ -353,10 +353,10 @@ struct FPackedWorkItem
     Mubulk: Option<Vec<u8>>,
 }
 
-fn ConvertTarget(Target: &FPackTarget, Version: EngineVersion) -> Result<FPackedWorkItem>
+fn ConvertTarget(Target: &FPackTarget, EngineVersion: EEngineVersion) -> Result<FPackedWorkItem>
 {
     let Bundle = ReadAssetBundle(&Target.AbsPath)?;
-    let Converted = ConvertLegacyToZen(&Bundle, Version.ContainerHeaderVersion(), Version.PackageFileVersion())?;
+    let Converted = ConvertLegacyToZen(&Bundle, EngineVersion)?;
 
     Ok(FPackedWorkItem
     {

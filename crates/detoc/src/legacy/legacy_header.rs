@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::io::SeekFrom;
 use anyhow::{bail, Result, Context, ensure};
 use crate::io::{FBinaryReader, FBinaryWriter};
-use crate::common::{EUnrealEngineObjectUE5Version, FCustomVersion, FGuid};
+use crate::common::{EUnrealEngineObjectUE5Version, EEngineVersion, FCustomVersion, FGuid};
 use crate::common::{FPackageFileVersion, FPackageIndex, SplitNameWithNumber};
 
 /*
@@ -29,8 +29,9 @@ pub struct FLegacyPackageHeader
 impl FLegacyPackageHeader
 {
 
-pub fn Read(Ar: &mut FBinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, EngineVersion: EEngineVersion) -> Result<Self>
 {
+    let PackageFileVersion = EngineVersion.PackageFileVersion();
     let mut Summary = FLegacyPackageFileSummary::Read(Ar, PackageFileVersion)?;
 
     // Package may be versioned, so let's use the package file version from the summary
@@ -50,7 +51,7 @@ pub fn Read(Ar: &mut FBinaryReader, PackageFileVersion: FPackageFileVersion) -> 
     Ar.Seek(SeekFrom::Start(Summary.Imports.Offset.try_into()?))?;
     let Imports = Ar.ReadArray(
         Summary.Imports.Count.try_into()?,
-        |Reader| FObjectImport::Read(Reader, PackageFileVersion)
+        |Reader| FObjectImport::Read(Reader, EngineVersion)
     )?;
 
     Ar.Seek(SeekFrom::Start(Summary.Exports.Offset.try_into()?))?;
@@ -134,7 +135,7 @@ pub fn Read(Ar: &mut FBinaryReader, PackageFileVersion: FPackageFileVersion) -> 
     })
 }
 
-pub fn Write(&self, Ar: &mut FBinaryWriter, DesiredHeaderSize: Option<usize>) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter, EngineVersion: EEngineVersion, DesiredHeaderSize: Option<usize>) -> Result<()>
 {
     let mut Summary = self.Summary.clone();
 
@@ -157,7 +158,7 @@ pub fn Write(&self, Ar: &mut FBinaryWriter, DesiredHeaderSize: Option<usize>) ->
     Summary.SoftObjectPaths = FCountOffsetPair::New(0, Ar.Position())?;
 
     Summary.Imports = FCountOffsetPair::New(self.Imports.len(), Ar.Position())?;
-    Ar.WriteArray(&self.Imports, |Import, Writer| Import.Write(Writer, PackageFileVersion))?;
+    Ar.WriteArray(&self.Imports, |Import, Writer| Import.Write(Writer, EngineVersion))?;
 
     Summary.Exports = FCountOffsetPair::New(self.Exports.len(), Ar.Position())?;
     Ar.WriteArray(
@@ -969,6 +970,7 @@ pub struct FObjectImport
     pub ClassName: FMinimalName,
     pub OuterIndex: FPackageIndex,
     pub ObjectName: FMinimalName,
+    pub PackageName: FMinimalName,
     pub bIsOptional: bool,
 }
 
@@ -980,37 +982,41 @@ pub fn IsPackage(&self) -> bool
     self.OuterIndex.IsNull()
 }
 
-pub fn Read(Ar: &mut FBinaryReader, PackageFileVersion: FPackageFileVersion) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, EngineVersion: EEngineVersion) -> Result<Self>
 {
     let ClassPackage = FMinimalName::Read(Ar)?;
     let ClassName = FMinimalName::Read(Ar)?;
     let OuterIndex = FPackageIndex::Read(Ar)?;
     let ObjectName = FMinimalName::Read(Ar)?;
 
-    let bIsOptional: bool;
-    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::OptionalResources as i32
+    let PackageName: FMinimalName;
+    if EngineVersion >= EEngineVersion::UE5_8
     {
-        bIsOptional = Ar.ReadBoolean32()?;
+        PackageName = FMinimalName::Read(Ar)?;
     }
     else
     {
-        bIsOptional = false;
+        PackageName = FMinimalName::default();
     }
 
-    Ok(Self { ClassPackage, ClassName, OuterIndex, ObjectName, bIsOptional })
+    let bIsOptional = Ar.ReadBoolean32()?;
+
+    Ok(Self { ClassPackage, ClassName, OuterIndex, ObjectName, bIsOptional, PackageName })
 }
 
-pub fn Write(&self, Ar: &mut FBinaryWriter, PackageFileVersion: FPackageFileVersion) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter, EngineVersion: EEngineVersion) -> Result<()>
 {
     self.ClassPackage.Write(Ar)?;
     self.ClassName.Write(Ar)?;
     self.OuterIndex.Write(Ar)?;
     self.ObjectName.Write(Ar)?;
 
-    if PackageFileVersion.FileVersionUE5 >= EUnrealEngineObjectUE5Version::OptionalResources as i32
+    if EngineVersion >= EEngineVersion::UE5_8
     {
-        Ar.WriteBoolean32(self.bIsOptional)?;
+        self.PackageName.Write(Ar)?;
     }
+
+    Ar.WriteBoolean32(self.bIsOptional)?;
 
     Ok(())
 }
@@ -1436,32 +1442,31 @@ use std::fs;
 use anyhow::Context;
 use rstest::rstest;
 use pretty_assertions::assert_eq;
-use crate::common::EngineVersion;
+use crate::common::EEngineVersion;
 use super::*;
 
 #[rstest]
-#[case(EngineVersion::UE5_2, "tests/UE5_2/M_Flat.uasset")]
-#[case(EngineVersion::UE5_2, "tests/UE5_2/BP_ThirdPersonCharacter.uasset")]
-#[case(EngineVersion::UE5_2, "tests/UE5_2/SM_Test.uasset")]
-#[case(EngineVersion::UE5_3, "tests/UE5_3/T_Blocks_BC1_BC.uasset")]
-#[case(EngineVersion::UE5_3, "tests/UE5_3/BP_ThirdPersonCharacter.uasset")]
-#[case(EngineVersion::UE5_4, "tests/UE5_4/BP_ThirdPersonCharacter.uasset")]
-#[case(EngineVersion::UE5_5, "tests/UE5_5/BP_ThirdPersonCharacter.uasset")]
-#[case(EngineVersion::UE5_6, "tests/UE5_6/BP_ThirdPersonCharacter.uasset")]
-#[case(EngineVersion::UE5_7, "tests/UE5_7/BP_ThirdPersonCharacter.uasset")]
-fn TestLegacyPackageHeaderRoundTrip(#[case] EngineVersion: EngineVersion, #[case] Path: &str) -> Result<()>
+#[case(EEngineVersion::UE5_2, "tests/UE5_2/M_Flat.uasset")]
+#[case(EEngineVersion::UE5_2, "tests/UE5_2/BP_ThirdPersonCharacter.uasset")]
+#[case(EEngineVersion::UE5_2, "tests/UE5_2/SM_Test.uasset")]
+#[case(EEngineVersion::UE5_3, "tests/UE5_3/T_Blocks_BC1_BC.uasset")]
+#[case(EEngineVersion::UE5_3, "tests/UE5_3/BP_ThirdPersonCharacter.uasset")]
+#[case(EEngineVersion::UE5_4, "tests/UE5_4/BP_ThirdPersonCharacter.uasset")]
+#[case(EEngineVersion::UE5_5, "tests/UE5_5/BP_ThirdPersonCharacter.uasset")]
+#[case(EEngineVersion::UE5_6, "tests/UE5_6/BP_ThirdPersonCharacter.uasset")]
+#[case(EEngineVersion::UE5_7, "tests/UE5_7/BP_ThirdPersonCharacter.uasset")]
+#[case(EEngineVersion::UE5_8, "tests/UE5_8/BP_CubeActor.uasset")]
+fn TestLegacyPackageHeaderRoundTrip(#[case] EngineVersion: EEngineVersion, #[case] Path: &str) -> Result<()>
 {
-    let PackageFileVersion = EngineVersion.PackageFileVersion();
-
     let OriginalBytes =  fs::read(Path).with_context(|| format!("Failed to open {:?}", Path))?;
     let mut Reader = FBinaryReader::New(&OriginalBytes);
-    let Header = FLegacyPackageHeader::Read(&mut Reader, PackageFileVersion)?;
+    let Header = FLegacyPackageHeader::Read(&mut Reader, EngineVersion)?;
 
     let mut Writer = FBinaryWriter::New();
-    Header.Write(&mut Writer, None)?;
+    Header.Write(&mut Writer, EngineVersion, None)?;
     let NewBytes = Writer.IntoBytes();
 
-    let RoundTripped = FLegacyPackageHeader::Read(&mut FBinaryReader::New(&NewBytes), PackageFileVersion)?;
+    let RoundTripped = FLegacyPackageHeader::Read(&mut FBinaryReader::New(&NewBytes), EngineVersion)?;
     assert_eq!(Header.NameMap, RoundTripped.NameMap);
     assert_eq!(Header.Imports, RoundTripped.Imports);
     assert_eq!(Header.Exports, RoundTripped.Exports);

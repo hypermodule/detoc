@@ -1,8 +1,8 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use anyhow::{ensure, Context, Result};
-use crate::common::{EIoContainerHeaderVersion, EMappedNameType, EZenPackageVersion, FNameMap};
-use crate::common::{FPackageFileVersion, FPackageId, FPackageIndex};
+use crate::common::{EEngineVersion, EIoContainerHeaderVersion, EMappedNameType, EZenPackageVersion, FNameMap};
+use crate::common::{FPackageId, FPackageIndex};
 use crate::common::hashing::CityHashUtf16IgnoreAsciiCase;
 use crate::container::FFilePackageStoreEntry;
 use crate::conversion::FSerializedAssetBundle;
@@ -19,18 +19,14 @@ ConvertLegacyToZen
 ================
 */
 
-pub fn ConvertLegacyToZen(
-    Bundle: &FSerializedAssetBundle,
-    ContainerHeaderVersion: EIoContainerHeaderVersion,
-    PackageFileVersion: FPackageFileVersion
-) -> Result<FConvertedZenPackage>
+pub fn ConvertLegacyToZen(Bundle: &FSerializedAssetBundle, EngineVersion: EEngineVersion) -> Result<FConvertedZenPackage>
 {
     let mut Reader = FBinaryReader::New(&Bundle.Uasset);
-    let LegacyHeader = FLegacyPackageHeader::Read(&mut Reader, PackageFileVersion)
+    let LegacyHeader = FLegacyPackageHeader::Read(&mut Reader, EngineVersion)
         .context("Failed to read legacy package header")?;
 
-    let ZenHeader = BuildZenHeader(&LegacyHeader, ContainerHeaderVersion)?;
-    SerializeZenPackage(&LegacyHeader, &ZenHeader, &Bundle.Uexp)
+    let ZenHeader = BuildZenHeader(&LegacyHeader, EngineVersion.ContainerHeaderVersion())?;
+    SerializeZenPackage(&LegacyHeader, &ZenHeader, &Bundle.Uexp, EngineVersion)
 }
 
 /*
@@ -792,17 +788,24 @@ fn SerializeZenPackage(
     LegacyHeader: &FLegacyPackageHeader,
     ZenHeader: &FZenPackageHeader,
     Uexp: &[u8],
+    EngineVersion: EEngineVersion,
 ) -> Result<FConvertedZenPackage>
 {
     let mut Writer = FBinaryWriter::New();
     let mut StoreEntry = FFilePackageStoreEntry::default();
     ZenHeader.Write(&mut Writer, ZenHeader.ContainerHeaderVersion, &mut StoreEntry)?;
 
-    if ZenHeader.ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo // >= UE 5.3
+    let mut Uexp = Uexp;
+    if !EngineVersion.HasZenTrailingMagic()
+    {
+        Uexp = Uexp.strip_suffix(&FLegacyPackageFileSummary::MAGIC.to_le_bytes()).unwrap_or(Uexp);
+    }
+
+    if EngineVersion >= EEngineVersion::UE5_3
     {
         Writer.WriteBytes(Uexp)?;
     }
-    else // < UE 5.3
+    else
     {
         WriteExportsInBundleOrder(&mut Writer, LegacyHeader, ZenHeader, Uexp)?;
     }
@@ -875,11 +878,8 @@ fn WriteExportsInBundleOrder(
         }
     }
 
-    // Preserve any trailing data other than legacy magic
-    let ExtraData = &Uexp[MaxEndOffset..]
-        .strip_suffix(&FLegacyPackageFileSummary::MAGIC.to_le_bytes())
-        .unwrap_or(&Uexp[MaxEndOffset..]);
-
+    // Preserve any trailing data
+    let ExtraData = &Uexp[MaxEndOffset..];
     if !ExtraData.is_empty()
     {
         Writer.WriteBytes(ExtraData)?;

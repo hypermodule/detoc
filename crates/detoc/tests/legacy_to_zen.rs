@@ -4,18 +4,19 @@ use std::collections::HashSet;
 use anyhow::{Context, Result};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
-use detoc::common::{EIoChunkType, EngineVersion, FPackageId};
+use detoc::common::{EIoChunkType, EEngineVersion, FPackageId};
 use detoc::container::{FContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertLegacyToZen, ConvertPackageToLegacy, FZenPackageContext};
 use detoc::io::FBinaryReader;
 use detoc::zen::FZenPackageHeader;
 
 #[rstest]
-#[case(EngineVersion::UE5_4, "tests/UE5_4/ContainerExample")]
-#[case(EngineVersion::UE5_5, "tests/UE5_5/ContainerExample")]
-#[case(EngineVersion::UE5_6, "tests/UE5_6/ContainerExample")]
-#[case(EngineVersion::UE5_7, "tests/UE5_7/ContainerExample")]
-fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] ContainerDir: &str) -> Result<()>
+#[case(EEngineVersion::UE5_4, "tests/UE5_4/ContainerExample")]
+#[case(EEngineVersion::UE5_5, "tests/UE5_5/ContainerExample")]
+#[case(EEngineVersion::UE5_6, "tests/UE5_6/ContainerExample")]
+#[case(EEngineVersion::UE5_7, "tests/UE5_7/ContainerExample")]
+#[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerExample")]
+fn TestZenToLegacyConversion(#[case] EngineVersion: EEngineVersion, #[case] ContainerDir: &str) -> Result<()>
 {
     let PackageFileVersion = EngineVersion.PackageFileVersion();
     let ContainerHeaderVersion = EngineVersion.ContainerHeaderVersion();
@@ -35,7 +36,7 @@ fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] Conta
 
     assert!(!TargetIds.is_empty(), "Expected at least one package in {ContainerDir:?}");
 
-    let Ctx = FZenPackageContext::Build(&Env, PackageFileVersion, &TargetIds)?;
+    let Ctx = FZenPackageContext::Build(&Env, EngineVersion, &TargetIds)?;
 
     for &PackageId in &TargetIds
     {
@@ -48,7 +49,7 @@ fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] Conta
         let LegacyBundle = ConvertPackageToLegacy(&Ctx, PackageId)
             .with_context(|| format!("ConvertPackageToLegacy failed for {PackageName}"))?;
 
-        let Converted = ConvertLegacyToZen(&LegacyBundle, ContainerHeaderVersion, PackageFileVersion)
+        let Converted = ConvertLegacyToZen(&LegacyBundle, EngineVersion)
             .with_context(|| format!("ConvertLegacyToZen failed for {PackageName}"))?;
 
         assert_eq!(Converted.PackageId, PackageId, "PackageId mismatch for {PackageName}");

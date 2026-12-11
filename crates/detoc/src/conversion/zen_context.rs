@@ -4,7 +4,7 @@ use anyhow::{bail, Context, Result, ensure};
 use rayon::iter::{ParallelIterator, IntoParallelRefIterator};
 use crate::io::FBinaryReader;
 use crate::container::FIoStoreEnvironment;
-use crate::common::{EIoChunkType, FIoChunkId, FMappedName, FPackageFileVersion, FPackageId};
+use crate::common::{EEngineVersion, EIoChunkType, FIoChunkId, FMappedName, FPackageFileVersion, FPackageId};
 use crate::zen::{FPackageObjectIndex, FZenPackageHeader, FZenPackageSummary, FScriptObjectStore, FScriptObjectEntry};
 
 /*
@@ -17,7 +17,7 @@ FZenPackageContext
 pub struct FZenPackageContext<'a>
 {
     pub Env: &'a FIoStoreEnvironment,
-    pub PackageFileVersion: FPackageFileVersion,
+    pub EngineVersion: EEngineVersion,
     pub ScriptObjectStore: FScriptObjectStore,
     ScriptObjectClasses: HashSet<FPackageObjectIndex>,
     // RedirectedId -> Header
@@ -28,11 +28,7 @@ pub struct FZenPackageContext<'a>
 impl<'a> FZenPackageContext<'a>
 {
 
-pub fn Build(
-    Env: &'a FIoStoreEnvironment,
-    PackageFileVersion: FPackageFileVersion,
-    Targets: &[FPackageId]
-) -> Result<Self>
+pub fn Build(Env: &'a FIoStoreEnvironment, EngineVersion: EEngineVersion, Targets: &[FPackageId]) -> Result<Self>
 {
     let ScriptObjectStore = Env.ReadScriptObjects()?;
     let ScriptObjectClasses: HashSet<FPackageObjectIndex> = ScriptObjectStore
@@ -45,7 +41,7 @@ pub fn Build(
 
     let Loaded: Vec<(FPackageId, Result<FZenPackageHeader>)> = ReachableIds
         .par_iter()
-        .map(|&RedirectedId| (RedirectedId, Env.ReadHeader(RedirectedId, PackageFileVersion)))
+        .map(|&RedirectedId| (RedirectedId, Env.ReadHeader(RedirectedId, EngineVersion.PackageFileVersion())))
         .collect();
 
     let mut Headers = HashMap::with_capacity(Loaded.len());
@@ -62,7 +58,7 @@ pub fn Build(
     Ok(Self
     {
         Env,
-        PackageFileVersion,
+        EngineVersion,
         ScriptObjectStore,
         ScriptObjectClasses,
         Headers,

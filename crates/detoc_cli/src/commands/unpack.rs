@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, ValueEnum};
 use fs_err as fs;
-use detoc::common::{EIoChunkType, EngineVersion, FGuid, FIoChunkId, FPackageId};
+use detoc::common::{EIoChunkType, EEngineVersion, FGuid, FIoChunkId, FPackageId};
 use detoc::container::{FContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
 use detoc::io::FAesKey;
@@ -23,7 +23,7 @@ pub struct FUnpackArgs
         required_if_eq("Format", "legacy"),
         value_parser = EngineVersionParser()
     )]
-    pub Version: Option<EngineVersion>,
+    pub Version: Option<EEngineVersion>,
 
     /// Output format
     #[arg(long = "format", value_enum, default_value_t = EUnpackFormat::Legacy)]
@@ -130,21 +130,21 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
         }
         EUnpackFormat::Legacy =>
         {
-            let Version = Args.Version.context("--version is required for legacy extraction")?;
+            let EngineVersion = Args.Version.context("--version is required for legacy extraction")?;
             let TargetIds: Vec<FPackageId> = Targets.iter().map(|Target| Target.PackageId).collect();
 
             let Spinner = MakeSpinner("Reading package headers...");
 
             let CtxResult = if bParallel
             {
-                FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds)
+                FZenPackageContext::Build(&Env, EngineVersion, &TargetIds)
             }
             else
             {
                 rayon::ThreadPoolBuilder::new()
                     .num_threads(1)
                     .build()?
-                    .install(|| FZenPackageContext::Build(&Env, Version.PackageFileVersion(), &TargetIds))
+                    .install(|| FZenPackageContext::Build(&Env, EngineVersion, &TargetIds))
             };
 
             Spinner.finish_and_clear();

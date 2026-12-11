@@ -591,6 +591,7 @@ use super::*;
 #[case("tests/UE5_5/ContainerHeader_1.bin")]
 #[case("tests/UE5_6/ContainerHeader_1.bin")]
 #[case("tests/UE5_7/ContainerHeader_1.bin")]
+#[case("tests/UE5_8/ContainerHeader_1.bin")]
 fn TestContainerHeaderRoundTrip(#[case] ContainerHeaderPath: &str) -> Result<()>
 {
     let OriginalContainerHeaderBytes = fs::read(ContainerHeaderPath)?;

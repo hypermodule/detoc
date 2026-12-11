@@ -1127,16 +1127,17 @@ mod Tests
 use std::fs;
 use anyhow::Context;
 use rstest::rstest;
-use crate::common::EngineVersion;
+use crate::common::EEngineVersion;
 use super::*;
 
 #[rstest]
-#[case(EngineVersion::UE5_4, "tests/UE5_4/EFruit.uheader")]
-#[case(EngineVersion::UE5_4, "tests/UE5_4/BP_ThirdPersonCharacter.uheader")]
-#[case(EngineVersion::UE5_5, "tests/UE5_5/BP_ThirdPersonCharacter.uheader")]
-#[case(EngineVersion::UE5_6, "tests/UE5_6/BP_ThirdPersonCharacter.uheader")]
-#[case(EngineVersion::UE5_7, "tests/UE5_7/BP_ThirdPersonCharacter.uheader")]
-fn TestZenPackageHeaderRoundTrip(#[case] EngineVersion: EngineVersion, #[case] ZenHeaderPath: &str) -> Result<()>
+#[case(EEngineVersion::UE5_4, "tests/UE5_4/EFruit.uheader")]
+#[case(EEngineVersion::UE5_4, "tests/UE5_4/BP_ThirdPersonCharacter.uheader")]
+#[case(EEngineVersion::UE5_5, "tests/UE5_5/BP_ThirdPersonCharacter.uheader")]
+#[case(EEngineVersion::UE5_6, "tests/UE5_6/BP_ThirdPersonCharacter.uheader")]
+#[case(EEngineVersion::UE5_7, "tests/UE5_7/BP_ThirdPersonCharacter.uheader")]
+#[case(EEngineVersion::UE5_8, "tests/UE5_8/BP_CubeActor.uheader")]
+fn TestZenPackageHeaderRoundTrip(#[case] EngineVersion: EEngineVersion, #[case] ZenHeaderPath: &str) -> Result<()>
 {
     let ContainerHeaderVersion = EngineVersion.ContainerHeaderVersion();
     let PackageFileVersion = EngineVersion.PackageFileVersion();
@@ -1161,6 +1162,7 @@ fn TestZenPackageHeaderRoundTrip(#[case] EngineVersion: EngineVersion, #[case] Z
 #[case("tests/UE5_5/BP_ThirdPersonCharacter.uheader", 6043)]
 #[case("tests/UE5_6/BP_ThirdPersonCharacter.uheader", 6039)]
 #[case("tests/UE5_7/BP_ThirdPersonCharacter.uheader", 6551)]
+#[case("tests/UE5_8/BP_CubeActor.uheader", 1810)]
 fn TestPeekHeaderSize(#[case] ZenHeaderPath: &str, #[case] ExpectedHeaderSize: usize) -> Result<()>
 {
     let HeaderBytes = fs::read(ZenHeaderPath)

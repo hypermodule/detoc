@@ -5,12 +5,12 @@ use crate::io::{FBinaryReader, FBinaryWriter};
 
 /*
 ================
-EngineVersion
+EEngineVersion
 ================
 */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum EngineVersion
+pub enum EEngineVersion
 {
     UE5_0,
     UE5_1,
@@ -20,14 +20,15 @@ pub enum EngineVersion
     UE5_5,
     UE5_6,
     UE5_7,
+    UE5_8,
 }
 
-impl EngineVersion
+impl EEngineVersion
 {
 
 pub fn TocVersion(self) -> EIoStoreTocVersion
 {
-    use EngineVersion::*;
+    use EEngineVersion::*;
 
     match self
     {
@@ -39,12 +40,13 @@ pub fn TocVersion(self) -> EIoStoreTocVersion
         UE5_5 => EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash,
         UE5_6 => EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash,
         UE5_7 => EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash,
+        UE5_8 => EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash,
     }
 }
 
 pub fn ContainerHeaderVersion(self) -> EIoContainerHeaderVersion
 {
-    use EngineVersion::*;
+    use EEngineVersion::*;
 
     match self
     {
@@ -56,12 +58,13 @@ pub fn ContainerHeaderVersion(self) -> EIoContainerHeaderVersion
         UE5_5 => EIoContainerHeaderVersion::SoftPackageReferences,
         UE5_6 => EIoContainerHeaderVersion::SoftPackageReferencesOffset,
         UE5_7 => EIoContainerHeaderVersion::SoftPackageReferencesOffset,
+        UE5_8 => EIoContainerHeaderVersion::SoftPackageReferencesOffset,
     }
 }
 
 pub fn PackageFileVersion(self) -> FPackageFileVersion
 {
-    use EngineVersion::*;
+    use EEngineVersion::*;
 
     let FileVersionUE5 = match self
     {
@@ -73,6 +76,7 @@ pub fn PackageFileVersion(self) -> FPackageFileVersion
         UE5_5 => EUnrealEngineObjectUE5Version::AssetRegistryPackageBuildDependencies,
         UE5_6 => EUnrealEngineObjectUE5Version::OsSubObjectShadowSerialization,
         UE5_7 => EUnrealEngineObjectUE5Version::ImportTypeHierarchies,
+        UE5_8 => EUnrealEngineObjectUE5Version::ImportTypeHierarchies,
     };
 
     FPackageFileVersion::New(FileVersionUE5)
@@ -82,19 +86,32 @@ pub fn FromString(Value: &str) -> Result<Self>
 {
     match Value.to_ascii_uppercase().as_str()
     {
-        "UE5_0" => Ok(EngineVersion::UE5_0),
-        "UE5_1" => Ok(EngineVersion::UE5_1),
-        "UE5_2" => Ok(EngineVersion::UE5_2),
-        "UE5_3" => Ok(EngineVersion::UE5_3),
-        "UE5_4" => Ok(EngineVersion::UE5_4),
-        "UE5_5" => Ok(EngineVersion::UE5_5),
-        "UE5_6" => Ok(EngineVersion::UE5_6),
-        "UE5_7" => Ok(EngineVersion::UE5_7),
+        "UE5_0" => Ok(EEngineVersion::UE5_0),
+        "UE5_1" => Ok(EEngineVersion::UE5_1),
+        "UE5_2" => Ok(EEngineVersion::UE5_2),
+        "UE5_3" => Ok(EEngineVersion::UE5_3),
+        "UE5_4" => Ok(EEngineVersion::UE5_4),
+        "UE5_5" => Ok(EEngineVersion::UE5_5),
+        "UE5_6" => Ok(EEngineVersion::UE5_6),
+        "UE5_7" => Ok(EEngineVersion::UE5_7),
+        "UE5_8" => Ok(EEngineVersion::UE5_8),
         _ => bail!("Unsupported engine version: '{}'", Value),
     }
 }
 
-} // impl EngineVersion
+pub fn HasZenTrailingMagic(self) -> bool
+{
+    use EEngineVersion::*;
+    
+    match self
+    {
+        UE5_0 | UE5_1 | UE5_2 => false,
+        UE5_3 | UE5_4 | UE5_5 | UE5_6 | UE5_7 => true,
+        UE5_8 => false,
+    }
+}
+
+} // impl EEngineVersion
 
 /*
 ================

@@ -374,6 +374,7 @@ fn TestCanReadScriptObjectsUE5_3() -> Result<()>
 #[case("tests/UE5_5/ScriptObjects.bin")]
 #[case("tests/UE5_6/ScriptObjects.bin")]
 #[case("tests/UE5_7/ScriptObjects.bin")]
+#[case("tests/UE5_8/ScriptObjects.bin")]
 fn TestScriptObjectsRoundTrip(#[case] ScriptObjectsPath: &str) -> Result<()>
 {
     let OriginalBytes = fs::read(ScriptObjectsPath)?;
