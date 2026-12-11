@@ -181,7 +181,7 @@ FSerializedNameHeader
 ================
 */
 
-pub struct FSerializedNameHeader
+struct FSerializedNameHeader
 {
     NameHeader: u16,
 }
@@ -191,7 +191,7 @@ impl FSerializedNameHeader
 const IsUtf16Mask: u16 = 1 << 15;
 const LengthMask: u16 = !Self::IsUtf16Mask;
 
-pub fn TryCreate(Name: &str) -> Result<Self>
+fn TryCreate(Name: &str) -> Result<Self>
 {
     let bIsUtf16 = !Name.is_ascii();
 
@@ -214,23 +214,17 @@ pub fn TryCreate(Name: &str) -> Result<Self>
     Ok(Self { NameHeader })
 }
 
-pub fn IsUtf16(&self) -> bool
+fn IsUtf16(&self) -> bool
 {
     self.NameHeader & Self::IsUtf16Mask != 0
 }
 
-pub fn Length(&self) -> u16
+fn Length(&self) -> u16
 {
     self.NameHeader & Self::LengthMask
 }
 
-pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
-{
-    let NameHeader = Ar.ReadU16BE()?;
-    Ok(Self { NameHeader })
-}
-
-pub fn NumBytes(&self) -> u32
+fn NumBytes(&self) -> u32
 {
     if self.IsUtf16()
     {
@@ -242,7 +236,13 @@ pub fn NumBytes(&self) -> u32
     }
 }
 
-pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
+fn Read(Ar: &mut FBinaryReader) -> Result<Self>
+{
+    let NameHeader = Ar.ReadU16BE()?;
+    Ok(Self { NameHeader })
+}
+
+fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU16BE(self.NameHeader)?;
     Ok(())
@@ -268,7 +268,7 @@ impl FMappedName
 {
 
 pub const SIZE: usize = 4 + 4; // Serialized as just two u32!
-    
+
 const INDEX_BITS: u32 = 30;
 const INDEX_MASK: u32 = (1 << Self::INDEX_BITS) - 1;
 const TYPE_MASK: u32 = !Self::INDEX_MASK;

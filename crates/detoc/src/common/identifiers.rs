@@ -171,11 +171,6 @@ pub fn FromName(Name: &str) -> Self
     Self(CityHashUtf16IgnoreAsciiCase(Name))
 }
     
-pub fn FromRaw(Raw: u64) -> Self
-{
-    Self(Raw)
-}
-    
 pub fn Raw(&self) -> u64
 {
     self.0
@@ -190,6 +185,11 @@ pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
 {
     Ar.WriteU64(self.0)
+}
+
+fn FromRaw(Raw: u64) -> Self
+{
+    Self(Raw)
 }
 
 } // impl FPackageId
@@ -267,18 +267,6 @@ pub const fn New(ChunkId: u64, ChunkIndex: u16, ChunkType: EIoChunkType) -> Self
     Self { Id }
 }
 
-pub fn ChunkId(&self) -> u64
-{
-    let mut ChunkIdBytes = [0u8; 8];
-    ChunkIdBytes.copy_from_slice(&self.Id[0..8]);
-    u64::from_le_bytes(ChunkIdBytes)
-}
-
-pub fn AsBytes(&self) -> &[u8; 12]
-{
-    &self.Id
-}
-
 pub fn ChunkType(&self) -> EIoChunkType
 {
     // Safe to unwrap because construction ensures that self.Id[11] is valid
@@ -301,14 +289,6 @@ pub fn FromContainerId(ContainerId: FIoContainerId) -> Self
     Self::New(ContainerId.Raw(), ChunkIndex, EIoChunkType::ContainerHeader)
 }
 
-pub fn FromBytes(Bytes: [u8; 12]) -> Result<Self>
-{
-    // Verify that the chunk type is valid
-    EIoChunkType::FromU8(Bytes[11])?;
-
-    Ok(Self { Id: Bytes })
-}
-
 pub fn FromHexString(HexString: &str) -> Result<Self>
 {
     let mut Id = [0u8; 12];
@@ -321,6 +301,21 @@ pub fn FromHexString(HexString: &str) -> Result<Self>
 pub fn ToHexString(&self) -> String
 {
     hex::encode(self.Id)
+}
+
+fn ChunkId(&self) -> u64
+{
+    let mut ChunkIdBytes = [0u8; 8];
+    ChunkIdBytes.copy_from_slice(&self.Id[0..8]);
+    u64::from_le_bytes(ChunkIdBytes)
+}
+
+fn FromBytes(Bytes: [u8; 12]) -> Result<Self>
+{
+    // Verify that the chunk type is valid
+    EIoChunkType::FromU8(Bytes[11])?;
+
+    Ok(Self { Id: Bytes })
 }
 
 pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
@@ -375,7 +370,7 @@ pub enum EIoChunkType
 impl EIoChunkType
 {
 
-pub fn FromU8(Value: u8) -> Result<Self>
+fn FromU8(Value: u8) -> Result<Self>
 {
     use EIoChunkType::*;
 
@@ -447,16 +442,6 @@ pub fn IsNull(&self) -> bool
     matches!(self, FPackageIndex::Null)
 }
 
-pub fn FromRaw(Value: i32) -> Self
-{
-    match Value.cmp(&0)
-    {
-        Ordering::Equal => FPackageIndex::Null,
-        Ordering::Less => FPackageIndex::Import((-Value - 1) as u32),
-        Ordering::Greater => FPackageIndex::Export((Value - 1) as u32),
-    }
-}
-
 pub fn ToRaw(&self) -> i32
 {
     match self
@@ -464,6 +449,16 @@ pub fn ToRaw(&self) -> i32
         FPackageIndex::Null => 0,
         FPackageIndex::Import(Index) => -(*Index as i32) - 1,
         FPackageIndex::Export(Index) => *Index as i32 + 1,
+    }
+}
+
+fn FromRaw(Value: i32) -> Self
+{
+    match Value.cmp(&0)
+    {
+        Ordering::Equal => FPackageIndex::Null,
+        Ordering::Less => FPackageIndex::Import((-Value - 1) as u32),
+        Ordering::Greater => FPackageIndex::Export((Value - 1) as u32),
     }
 }
 

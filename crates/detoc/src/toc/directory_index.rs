@@ -86,7 +86,7 @@ pub fn MountPoint(&self) -> &str
     &self.MountPoint
 }
 
-pub fn SetMountPoint(&mut self, MountPoint: &str)
+fn SetMountPoint(&mut self, MountPoint: &str)
 {
     self.MountPoint.clear();
     self.MountPoint.push_str(MountPoint);

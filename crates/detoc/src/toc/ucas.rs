@@ -36,7 +36,7 @@ pub fn Open(TocPath: &Path, PartitionCount: u32, PartitionSize: u64) -> Result<S
     Ok(Self { Partitions, PartitionSize })
 }
 
-pub fn ReadAt(&self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
+fn ReadAt(&self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
 {
     let PartitionIndex = usize::try_from(Offset / self.PartitionSize)?;
     let PartitionOffset = Offset % self.PartitionSize;

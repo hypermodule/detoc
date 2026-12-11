@@ -102,7 +102,7 @@ pub fn FromString(Value: &str) -> Result<Self>
 pub fn HasZenTrailingMagic(self) -> bool
 {
     use EEngineVersion::*;
-    
+
     match self
     {
         UE5_0 | UE5_1 | UE5_2 => false,
@@ -275,7 +275,7 @@ pub struct FPackageFileVersion
 impl FPackageFileVersion
 {
 
-pub fn New(FileVersionUE5: EUnrealEngineObjectUE5Version) -> Self
+fn New(FileVersionUE5: EUnrealEngineObjectUE5Version) -> Self
 {
     Self
     {
@@ -356,7 +356,7 @@ EUnrealEngineObjectUE4Version
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum EUnrealEngineObjectUE4Version
+enum EUnrealEngineObjectUE4Version
 {
     CorrectLicenseeFlag = 522,
 }
