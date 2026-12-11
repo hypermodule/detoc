@@ -63,21 +63,13 @@ fn TestZenToLegacyConversion(#[case] EngineVersion: EngineVersion, #[case] Conta
         )
         .with_context(|| format!("FZenPackageHeader::Read failed on round-tripped package {PackageName}"))?;
 
-        assert_eq!(
-            ConvertedHeader.Summary.CookedHeaderSize as usize,
-            LegacyBundle.Uasset.len(),
-            "CookedHeaderSize mismatch for {PackageName}"
-        );
+        assert_eq!(ConvertedHeader.Summary.CookedHeaderSize as usize, LegacyBundle.Uasset.len(), "CookedHeaderSize mismatch for {PackageName}");
 
         CompareZenHeaders(OriginalHeader, &ConvertedHeader, &PackageName);
 
         let OriginalPayload = &OriginalBytes[OriginalHeader.Summary.HeaderSize as usize..];
         let ConvertedPayload = &Converted.PackageData[ConvertedHeader.Summary.HeaderSize as usize..];
-        assert_eq!(
-            ConvertedPayload.len(),
-            OriginalPayload.len(),
-            "Export payload byte length mismatch for {PackageName}"
-        );
+        assert_eq!(ConvertedPayload.len(), OriginalPayload.len(), "Export payload byte length mismatch for {PackageName}");
         assert_eq!(ConvertedPayload, OriginalPayload, "Export payload bytes differ for {PackageName}");
     }
 
