@@ -1,10 +1,12 @@
 use std::path::{Path, PathBuf};
+use anyhow::{bail, ensure, Result};
 use clap::Args;
 use fs_err as fs;
-use anyhow::{ensure, Result};
-use detoc::common::EngineVersion;
 use detoc::toc::FIoStoreTocResource;
-use crate::common::EngineVersionParser;
+use detoc::container::{EmptyPak, FIoStoreWriter};
+use detoc::common::{EIoChunkType, EngineVersion, FIoChunkId};
+use detoc::conversion::{ConvertLegacyToZen, ConvertedZenPackage, FSerializedAssetBundle};
+use crate::common::{EngineVersionParser, ReplaceExtension};
 
 #[derive(Debug, Args)]
 pub struct PackArgs
@@ -50,25 +52,115 @@ pub fn Run(Args: &PackArgs) -> Result<()>
     let bUtocOutput = Args.Output.extension().is_some_and(|Extension| Extension.eq_ignore_ascii_case("utoc"));
     ensure!(bUtocOutput, "Output path '{}' must have a .utoc extension", Args.Output.display());
 
-    let MountPoint = {
-        let mut Normalized = Args.MountPoint.replace('\\', "/");
+    let MountPoint = NormalizeMountPoint(&Args.MountPoint);
 
-        if !Normalized.is_empty() && !Normalized.ends_with('/')
+    let Targets = GatherTargets(&Args.Input, &MountPoint, &Args.Filters)?;
+    if Targets.is_empty()
+    {
+        eprintln!("No matching assets found.");
+        return Ok(());
+    }
+
+    let mut Writer = if Args.bDryRun
+    {
+        None
+    }
+    else
+    {
+        if let Some(Parent) = Args.Output.parent() && !Parent.as_os_str().is_empty()
         {
-            Normalized.push('/');
+            fs::create_dir_all(Parent)?;
         }
 
-        Normalized
+        Some(FIoStoreWriter::New(
+            &Args.Output,
+            Args.Version.TocVersion(),
+            Args.Version.ContainerHeaderVersion(),
+            &MountPoint,
+        )?)
     };
 
-    // TODO
+    let mut SuccessCount = 0;
 
-    todo!()
+    for Target in &Targets
+    {
+        match ConvertTarget(Target, Args.Version)
+        {
+            Ok(Item) =>
+            {
+                if let Some(Writer) = Writer.as_mut()
+                {
+                    WriteConvertedPackage(Writer, Item)?;
+                }
+
+                SuccessCount += 1;
+            }
+            Err(Error) =>
+            {
+                eprintln!("ERROR {}: {:#}", Target.RelPath.display(), Error);
+            }
+        }
+    }
+
+    if let Some(Writer) = Writer
+    {
+        Writer.Finalize()?;
+
+        let PakPath = Args.Output.with_extension("pak");
+        if !PakPath.exists()
+        {
+            EmptyPak::Write(&PakPath, &MountPoint)?;
+        }
+    }
+
+    let FailureCount = Targets.len() - SuccessCount;
+
+    if Args.bDryRun
+    {
+        eprintln!("Dry run: {} packages succeeded ({} failed)", SuccessCount, FailureCount);
+    }
+    else
+    {
+        eprintln!("Packed {} packages ({} failed) to {:?}", SuccessCount, FailureCount, Args.Output);
+    }
+
+    if FailureCount > 0
+    {
+        bail!("{} package(s) failed to pack", FailureCount);
+    }
+
+    Ok(())
 }
 
-fn GatherTargets(InputDir: &Path, MountPoint: &str, Filters: &[String]) -> Result<Vec<PackTarget>>
+fn NormalizeMountPoint(MountPoint: &str) -> String
 {
-    let mut Targets: Vec<PackTarget> = Vec::new();
+    let mut Normalized = MountPoint.replace('\\', "/");
+
+    if !Normalized.is_empty() && !Normalized.ends_with('/')
+    {
+        Normalized.push('/');
+    }
+
+    Normalized
+}
+
+/*
+================
+FPackTarget
+================
+*/
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FPackTarget
+{
+    AbsPath: PathBuf,
+    RelPath: PathBuf,
+    MountedPath: String,
+}
+
+fn GatherTargets(InputDir: &Path, MountPoint: &str, Filters: &[String]) -> Result<Vec<FPackTarget>>
+{
+    let mut Targets: Vec<FPackTarget> = Vec::new();
 
     let LoweredFilters: Vec<String> = Filters
         .iter()
@@ -123,7 +215,7 @@ fn GatherTargets(InputDir: &Path, MountPoint: &str, Filters: &[String]) -> Resul
 
             let MountedPath = format!("{}{}", MountPoint, SlashRelPath);
 
-            Targets.push(PackTarget { AbsPath, RelPath, MountedPath });
+            Targets.push(FPackTarget { AbsPath, RelPath, MountedPath });
         }
     }
 
@@ -134,14 +226,88 @@ fn GatherTargets(InputDir: &Path, MountPoint: &str, Filters: &[String]) -> Resul
 
 /*
 ================
-PackTarget
+FPackedWorkItem
 ================
 */
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PackTarget
+struct FPackedWorkItem
 {
-    AbsPath: PathBuf,
-    RelPath: PathBuf,
     MountedPath: String,
+    Converted: ConvertedZenPackage,
+    Ubulk: Option<Vec<u8>>,
+    Uptnl: Option<Vec<u8>>,
+    Mubulk: Option<Vec<u8>>,
+}
+
+fn ReadAssetBundle(UassetPath: &Path) -> Result<FSerializedAssetBundle>
+{
+    fn ReadOptionalFile(Path: &Path) -> Result<Option<Vec<u8>>>
+    {
+        match fs::read(Path)
+        {
+            Ok(Bytes) => Ok(Some(Bytes)),
+            Err(Error) if Error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(Error) => Err(Error.into()),
+        }
+    }
+
+    let Uasset = fs::read(UassetPath)?;
+    let Uexp = fs::read(&UassetPath.with_extension("uexp"))?;
+    let Ubulk = ReadOptionalFile(&UassetPath.with_extension("ubulk"))?;
+    let Uptnl = ReadOptionalFile(&UassetPath.with_extension("uptnl"))?;
+    let Mubulk = ReadOptionalFile(&UassetPath.with_extension("m.ubulk"))?;
+
+    Ok(FSerializedAssetBundle { Uasset, Uexp, Ubulk, Uptnl, Mubulk })
+}
+
+fn ConvertTarget(Target: &FPackTarget, Version: EngineVersion) -> Result<FPackedWorkItem>
+{
+    let Bundle = ReadAssetBundle(&Target.AbsPath)?;
+    let Converted = ConvertLegacyToZen(&Bundle, Version.ContainerHeaderVersion(), Version.PackageFileVersion())?;
+
+    Ok(FPackedWorkItem
+    {
+        MountedPath: Target.MountedPath.clone(),
+        Converted,
+        Ubulk: Bundle.Ubulk,
+        Uptnl: Bundle.Uptnl,
+        Mubulk: Bundle.Mubulk,
+    })
+}
+
+fn WriteConvertedPackage(Writer: &mut FIoStoreWriter, Item: FPackedWorkItem) -> Result<()>
+{
+    let PackageId = Item.Converted.PackageId;
+
+    let MainChunkId = FIoChunkId::FromPackageId(PackageId, 0, EIoChunkType::ExportBundleData);
+    Writer.WritePackageChunk(
+        MainChunkId,
+        &Item.Converted.PackageData,
+        Item.Converted.StoreEntry,
+        Some(&Item.MountedPath)
+    )?;
+
+    // For /L10N/<Culture>/ packages
+    if let Some(SourcePackageName) = Item.Converted.SourcePackageName.as_deref()
+    {
+        Writer.AddLocalizedPackage(SourcePackageName);
+    }
+
+    let BulkFiles = [
+        (Item.Ubulk, EIoChunkType::BulkData, "ubulk"),
+        (Item.Uptnl, EIoChunkType::OptionalBulkData, "uptnl"),
+        (Item.Mubulk, EIoChunkType::MemoryMappedBulkData, "m.ubulk"),
+    ];
+
+    for (OptBytes, ChunkType, Ext) in BulkFiles
+    {
+        if let Some(Bytes) = OptBytes
+        {
+            let ChunkId = FIoChunkId::FromPackageId(PackageId, 0, ChunkType);
+            let BulkFilePath = ReplaceExtension(&Item.MountedPath, Ext)?;
+            Writer.WriteChunk(ChunkId, &Bytes, Some(&BulkFilePath))?;
+        }
+    }
+
+    Ok(())
 }

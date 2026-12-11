@@ -1,3 +1,4 @@
+use anyhow::{Context, bail, Result};
 use clap::builder::{PossibleValuesParser, TypedValueParser, ValueParser};
 use detoc::common::EngineVersion;
 
@@ -9,4 +10,17 @@ pub fn EngineVersionParser() -> ValueParser
         PossibleValuesParser::new(ENGINE_VERSIONS)
             .try_map(|Val| EngineVersion::FromString(&Val))
     )
+}
+
+pub fn ReplaceExtension(SlashPath: &str, NewExt: &str) -> Result<String>
+{
+    let DotPos = SlashPath.rfind('.')
+        .with_context(|| format!("Path '{}' has no extension", SlashPath))?;
+
+    if let Some(LastSlashPos) = SlashPath.rfind('/') && DotPos < LastSlashPos
+    {
+        bail!("Path '{}' has no file extension", SlashPath);
+    }
+
+    Ok(format!("{}.{}", &SlashPath[..DotPos], NewExt))
 }
