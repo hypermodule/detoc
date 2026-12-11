@@ -18,7 +18,7 @@ pub fn Write<P: AsRef<Path>>(PakPath: P, MountPoint: &str) -> Result<()>
         .with_context(|| format!("Failed to write empty pak {:?}", PakPath))
 }
 
-pub fn Build(MountPoint: &str, PathHashSeed: u64) -> Result<Vec<u8>>
+fn Build(MountPoint: &str, PathHashSeed: u64) -> Result<Vec<u8>>
 {
     const PAK_FILE_MAGIC: u32 = 0x5A6F12E1;
     const PAK_FILE_VERSION: i32 = 11;

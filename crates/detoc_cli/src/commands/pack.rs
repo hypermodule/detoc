@@ -134,6 +134,92 @@ pub fn Run(Args: &FPackArgs) -> Result<()>
     Ok(())
 }
 
+/*
+================
+Target discovery
+================
+*/
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FPackTarget
+{
+    AbsPath: PathBuf,
+    RelPath: PathBuf,
+    MountedPath: String,
+}
+
+fn GatherTargets(InputDir: &Path, MountPoint: &str, Filters: &[String]) -> Result<Vec<FPackTarget>>
+{
+    let mut Targets: Vec<FPackTarget> = Vec::new();
+
+    let LoweredFilters: Vec<String> = Filters
+        .iter()
+        .map(|Filter| Filter.replace('\\', "/").to_ascii_lowercase())
+        .collect();
+
+    let mut PendingDirs: Vec<PathBuf> = vec![InputDir.to_path_buf()];
+    while let Some(Dir) = PendingDirs.pop()
+    {
+        let ReadDir = fs::read_dir(&Dir)?;
+        for Entry in ReadDir
+        {
+            let Entry = Entry?;
+            let AbsPath = Entry.path();
+
+            let FileType = Entry.file_type()?;
+            if FileType.is_dir()
+            {
+                PendingDirs.push(AbsPath);
+                continue;
+            }
+            else if !FileType.is_file()
+            {
+                continue;
+            }
+
+            let bIsAsset = AbsPath
+                .extension()
+                .is_some_and(|Ext| Ext.eq_ignore_ascii_case("uasset") || Ext.eq_ignore_ascii_case("umap"));
+
+            if !bIsAsset
+            {
+                continue;
+            }
+
+            let RelPath = AbsPath.strip_prefix(InputDir)?.to_path_buf();
+            let SlashRelPath = RelPath.to_string_lossy().replace('\\', "/");
+
+            if !LoweredFilters.is_empty()
+            {
+                let LowerPath = SlashRelPath.to_ascii_lowercase();
+                if !LoweredFilters.iter().any(|Pattern| LowerPath.contains(Pattern.as_str()))
+                {
+                    continue;
+                }
+            }
+
+            if !AbsPath.with_extension("uexp").is_file()
+            {
+                continue;
+            }
+
+            let MountedPath = format!("{}{}", MountPoint, SlashRelPath);
+
+            Targets.push(FPackTarget { AbsPath, RelPath, MountedPath });
+        }
+    }
+
+    Targets.sort_by(|A, B| A.MountedPath.cmp(&B.MountedPath));
+
+    Ok(Targets)
+}
+
+/*
+================
+Run methods
+================
+*/
+
 type SuccessCount = usize;
 
 fn RunDryRun(
@@ -252,101 +338,9 @@ fn RunParallel(
     Ok(SuccessCount)
 }
 
-fn NormalizeMountPoint(MountPoint: &str) -> String
-{
-    let mut Normalized = MountPoint.replace('\\', "/");
-
-    if !Normalized.is_empty() && !Normalized.ends_with('/')
-    {
-        Normalized.push('/');
-    }
-
-    Normalized
-}
-
 /*
 ================
-FPackTarget
-================
-*/
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FPackTarget
-{
-    AbsPath: PathBuf,
-    RelPath: PathBuf,
-    MountedPath: String,
-}
-
-fn GatherTargets(InputDir: &Path, MountPoint: &str, Filters: &[String]) -> Result<Vec<FPackTarget>>
-{
-    let mut Targets: Vec<FPackTarget> = Vec::new();
-
-    let LoweredFilters: Vec<String> = Filters
-        .iter()
-        .map(|Filter| Filter.replace('\\', "/").to_ascii_lowercase())
-        .collect();
-
-    let mut PendingDirs: Vec<PathBuf> = vec![InputDir.to_path_buf()];
-    while let Some(Dir) = PendingDirs.pop()
-    {
-        let ReadDir = fs::read_dir(&Dir)?;
-        for Entry in ReadDir
-        {
-            let Entry = Entry?;
-            let AbsPath = Entry.path();
-
-            let FileType = Entry.file_type()?;
-            if FileType.is_dir()
-            {
-                PendingDirs.push(AbsPath);
-                continue;
-            }
-            else if !FileType.is_file()
-            {
-                continue;
-            }
-
-            let bIsAsset = AbsPath
-                .extension()
-                .is_some_and(|Ext| Ext.eq_ignore_ascii_case("uasset") || Ext.eq_ignore_ascii_case("umap"));
-
-            if !bIsAsset
-            {
-                continue;
-            }
-
-            let RelPath = AbsPath.strip_prefix(InputDir)?.to_path_buf();
-            let SlashRelPath = RelPath.to_string_lossy().replace('\\', "/");
-
-            if !LoweredFilters.is_empty()
-            {
-                let LowerPath = SlashRelPath.to_ascii_lowercase();
-                if !LoweredFilters.iter().any(|Pattern| LowerPath.contains(Pattern.as_str()))
-                {
-                    continue;
-                }
-            }
-
-            if !AbsPath.with_extension("uexp").is_file()
-            {
-                continue;
-            }
-
-            let MountedPath = format!("{}{}", MountPoint, SlashRelPath);
-
-            Targets.push(FPackTarget { AbsPath, RelPath, MountedPath });
-        }
-    }
-
-    Targets.sort_by(|A, B| A.MountedPath.cmp(&B.MountedPath));
-
-    Ok(Targets)
-}
-
-/*
-================
-FPackedWorkItem
+Package processing
 ================
 */
 
@@ -357,6 +351,21 @@ struct FPackedWorkItem
     Ubulk: Option<Vec<u8>>,
     Uptnl: Option<Vec<u8>>,
     Mubulk: Option<Vec<u8>>,
+}
+
+fn ConvertTarget(Target: &FPackTarget, Version: EngineVersion) -> Result<FPackedWorkItem>
+{
+    let Bundle = ReadAssetBundle(&Target.AbsPath)?;
+    let Converted = ConvertLegacyToZen(&Bundle, Version.ContainerHeaderVersion(), Version.PackageFileVersion())?;
+
+    Ok(FPackedWorkItem
+    {
+        MountedPath: Target.MountedPath.clone(),
+        Converted,
+        Ubulk: Bundle.Ubulk,
+        Uptnl: Bundle.Uptnl,
+        Mubulk: Bundle.Mubulk,
+    })
 }
 
 fn ReadAssetBundle(UassetPath: &Path) -> Result<FSerializedAssetBundle>
@@ -378,21 +387,6 @@ fn ReadAssetBundle(UassetPath: &Path) -> Result<FSerializedAssetBundle>
     let Mubulk = ReadOptionalFile(&UassetPath.with_extension("m.ubulk"))?;
 
     Ok(FSerializedAssetBundle { Uasset, Uexp, Ubulk, Uptnl, Mubulk })
-}
-
-fn ConvertTarget(Target: &FPackTarget, Version: EngineVersion) -> Result<FPackedWorkItem>
-{
-    let Bundle = ReadAssetBundle(&Target.AbsPath)?;
-    let Converted = ConvertLegacyToZen(&Bundle, Version.ContainerHeaderVersion(), Version.PackageFileVersion())?;
-
-    Ok(FPackedWorkItem
-    {
-        MountedPath: Target.MountedPath.clone(),
-        Converted,
-        Ubulk: Bundle.Ubulk,
-        Uptnl: Bundle.Uptnl,
-        Mubulk: Bundle.Mubulk,
-    })
 }
 
 fn WriteConvertedPackage(Writer: &mut FIoStoreWriter, Item: FPackedWorkItem) -> Result<()>
@@ -430,4 +424,22 @@ fn WriteConvertedPackage(Writer: &mut FIoStoreWriter, Item: FPackedWorkItem) -> 
     }
 
     Ok(())
+}
+
+/*
+================
+Helpers
+================
+*/
+
+fn NormalizeMountPoint(MountPoint: &str) -> String
+{
+    let mut Normalized = MountPoint.replace('\\', "/");
+
+    if !Normalized.is_empty() && !Normalized.ends_with('/')
+    {
+        Normalized.push('/');
+    }
+
+    Normalized
 }

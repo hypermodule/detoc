@@ -12,7 +12,7 @@ thread_local!
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum CompressionMethod
+pub enum ECompressionMethod
 {
     Zlib,
     Zstd,
@@ -20,19 +20,19 @@ pub enum CompressionMethod
     Oodle,
 }
 
-impl CompressionMethod
+impl ECompressionMethod
 {
 
 pub const NAME_LENGTH: usize = 32; // u32
 
-pub fn FromString(MethodName: &str) -> Result<CompressionMethod>
+pub fn FromString(MethodName: &str) -> Result<ECompressionMethod>
 {
     match MethodName.to_ascii_uppercase().as_str()
     {
-        "ZLIB" => Ok(CompressionMethod::Zlib),
-        "ZSTD" => Ok(CompressionMethod::Zstd),
-        "LZ4" => Ok(CompressionMethod::LZ4),
-        "OODLE" => Ok(CompressionMethod::Oodle),
+        "ZLIB" => Ok(ECompressionMethod::Zlib),
+        "ZSTD" => Ok(ECompressionMethod::Zstd),
+        "LZ4" => Ok(ECompressionMethod::LZ4),
+        "OODLE" => Ok(ECompressionMethod::Oodle),
         _ => bail!("Unknown compression method: '{}'", MethodName),
     }
 }
@@ -41,10 +41,10 @@ pub fn ToString(&self) -> &'static str
 {
     match self
     {
-        CompressionMethod::Zlib => "Zlib",
-        CompressionMethod::Zstd => "Zstd",
-        CompressionMethod::LZ4 => "LZ4",
-        CompressionMethod::Oodle => "Oodle",
+        ECompressionMethod::Zlib => "Zlib",
+        ECompressionMethod::Zstd => "Zstd",
+        ECompressionMethod::LZ4 => "LZ4",
+        ECompressionMethod::Oodle => "Oodle",
     }
 }
 
@@ -52,24 +52,24 @@ pub fn Compress<W: Write>(&self, Input: &[u8], mut Output: W) -> Result<()>
 {
     match self
     {
-        CompressionMethod::Zlib =>
+        ECompressionMethod::Zlib =>
         {
             let mut Encoder = ZlibEncoder::new(Output, ZlibCompression::best());
             Encoder.write_all(Input)?;
             Encoder.finish()?;
         }
-        CompressionMethod::Zstd =>
+        ECompressionMethod::Zstd =>
         {
             let mut Encoder = ZstdEncoder::new(Output, 0)?;
             Encoder.write_all(Input)?;
             Encoder.finish()?;
         }
-        CompressionMethod::LZ4 =>
+        ECompressionMethod::LZ4 =>
         {
             let Buf = lz4_flex::block::compress(Input);
             Output.write_all(&Buf)?;
         }
-        CompressionMethod::Oodle =>
+        ECompressionMethod::Oodle =>
         {
             bail!("Oodle compression is currently not supported");
         }
@@ -82,7 +82,7 @@ pub fn Decompress(&self, Input: &[u8], Output: &mut [u8]) -> Result<()>
 {
     match self
     {
-        CompressionMethod::Zlib =>
+        ECompressionMethod::Zlib =>
         {
             let mut Decompressor = ZlibDecompressor::new(true);
             Decompressor.decompress(Input, Output, FlushDecompress::Finish)?;
@@ -93,7 +93,7 @@ pub fn Decompress(&self, Input: &[u8], Output: &mut [u8]) -> Result<()>
                     Output.len(), Decompressor.total_out());
             }
         }
-        CompressionMethod::Zstd =>
+        ECompressionMethod::Zstd =>
         {
             let DecompressedSize = zstd::bulk::decompress_to_buffer(Input, Output)?;
 
@@ -103,7 +103,7 @@ pub fn Decompress(&self, Input: &[u8], Output: &mut [u8]) -> Result<()>
                     Output.len(), DecompressedSize);
             }
         }
-        CompressionMethod::LZ4 =>
+        ECompressionMethod::LZ4 =>
         {
             let DecompressedSize = lz4_flex::block::decompress_into(Input, Output)?;
 
@@ -113,7 +113,7 @@ pub fn Decompress(&self, Input: &[u8], Output: &mut [u8]) -> Result<()>
                     Output.len(), DecompressedSize);
             }
         }
-        CompressionMethod::Oodle =>
+        ECompressionMethod::Oodle =>
         {
             let DecompressedSize = OOZ_EXTRACTOR
                 .with_borrow_mut(|extractor| extractor.read_from_slice(Input, Output))

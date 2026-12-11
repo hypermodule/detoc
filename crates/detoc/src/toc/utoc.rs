@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 use anyhow::{Result, Context};
 use blake3::Hasher as Blake3;
-use crate::io::{FAesKey, FBinaryReader, FBinaryWriter, CompressionMethod};
+use crate::io::{FAesKey, FBinaryReader, FBinaryWriter, ECompressionMethod};
 use crate::toc::{FIoStoreTocCompressedBlockEntry, FIoDirectoryIndexResource, FIoOffsetAndLength};
 use crate::toc::{FIoStoreTocEntryMeta, FIoStoreTocHeader, EIoContainerFlags};
 use crate::common::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoChunkId, FIoContainerId, FSHAHash};
@@ -26,7 +26,7 @@ pub struct FIoStoreTocResource
     pub ChunkPerfectHashSeeds: Vec<i32>,
     pub ChunkIndicesWithoutPerfectHash: Vec<i32>,
     pub CompressionBlocks: Vec<FIoStoreTocCompressedBlockEntry>,
-    pub CompressionMethods: Vec<CompressionMethod>,
+    pub CompressionMethods: Vec<ECompressionMethod>,
     pub Signatures: Option<FTocSignatures>,
     pub DirectoryIndex: FIoDirectoryIndexResource,
     pub ChunkMetas: Vec<FIoStoreTocEntryMeta>,
@@ -150,7 +150,7 @@ pub fn MountedPath(&self, ChunkId: &FIoChunkId) -> Option<String>
     Some(Result)
 }
 
-pub fn CompressionMethod(&self, CompressionMethodIndex: usize) -> Option<CompressionMethod>
+pub fn CompressionMethod(&self, CompressionMethodIndex: usize) -> Option<ECompressionMethod>
 {
     if CompressionMethodIndex == 0
     {
@@ -181,7 +181,7 @@ pub fn Read(Ar: &mut FBinaryReader, AesKeys: &HashMap<FGuid, FAesKey>) -> Result
 
     let CompressionMethods = Ar.ReadArray(Header.CompressionMethodNameCount as usize, |Reader| {
         let Name = Reader.ReadNullPaddedUtf8String(Header.CompressionMethodNameLength as usize)?;
-        CompressionMethod::FromString(&Name)
+        ECompressionMethod::FromString(&Name)
     })?;
 
     let mut Signatures = None;
@@ -283,7 +283,7 @@ pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
         TocCompressedBlockEntryCount: self.CompressionBlocks.len().try_into()?,
         TocCompressedBlockEntrySize: FIoStoreTocCompressedBlockEntry::SIZE,
         CompressionMethodNameCount: self.CompressionMethods.len().try_into()?,
-        CompressionMethodNameLength: CompressionMethod::NAME_LENGTH.try_into()?,
+        CompressionMethodNameLength: ECompressionMethod::NAME_LENGTH.try_into()?,
         CompressionBlockSize: self.CompressionBlockSize,
         DirectoryIndexSize: DirectoryIndexBytes.len().try_into()?,
         PartitionCount: self.PartitionCount,
@@ -308,7 +308,7 @@ pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
     Ar.WriteArray(&self.CompressionBlocks, FIoStoreTocCompressedBlockEntry::Write)?;
     for CompressionMethod in &self.CompressionMethods
     {
-        Ar.WriteNullPaddedUtf8String(CompressionMethod.ToString(), CompressionMethod::NAME_LENGTH)?;
+        Ar.WriteNullPaddedUtf8String(CompressionMethod.ToString(), ECompressionMethod::NAME_LENGTH)?;
     }
 
     // We don't write Signatures here because we only support unsigned containers

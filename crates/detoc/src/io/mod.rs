@@ -7,7 +7,7 @@ mod file_writer;
 
 pub use binary_reader::FBinaryReader;
 pub use binary_writer::FBinaryWriter;
-pub use compression::CompressionMethod;
+pub use compression::ECompressionMethod;
 pub use decryption::FAesKey;
 pub use file_reader::FileReader;
 pub use file_writer::FileWriter;

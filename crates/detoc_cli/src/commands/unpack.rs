@@ -26,8 +26,8 @@ pub struct FUnpackArgs
     pub Version: Option<EngineVersion>,
 
     /// Output format
-    #[arg(long = "format", value_enum, default_value_t = UnpackFormat::Legacy)]
-    pub Format: UnpackFormat,
+    #[arg(long = "format", value_enum, default_value_t = EUnpackFormat::Legacy)]
+    pub Format: EUnpackFormat,
 
     /// Output directory
     #[arg(short = 'o', long = "output", default_value = "./DetocOutput")]
@@ -50,6 +50,13 @@ pub struct FUnpackArgs
     pub bScriptObjects: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum EUnpackFormat
+{
+    Legacy,
+    Zen,
+}
+
 pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
 {
     if !Args.Input.exists()
@@ -57,7 +64,7 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
         bail!("Cannot extract from '{}': No such file or directory", Args.Input.display());
     }
 
-    if Args.Format == UnpackFormat::Legacy && !Args.Input.is_dir()
+    if Args.Format == EUnpackFormat::Legacy && !Args.Input.is_dir()
     {
         bail!("For legacy extraction, pass the path of Paks directory containing .utoc files (including global.utoc).");
     }
@@ -71,7 +78,7 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
     let Env = EnvResult?;
     ensure!(!Env.Containers.is_empty(), "No .utoc containers found in '{}'", Args.Input.display());
 
-    if Args.Format == UnpackFormat::Legacy
+    if Args.Format == EUnpackFormat::Legacy
     {
         if !Env.HasChunk(FIoChunkId::SCRIPT_OBJECTS)
         {
@@ -105,7 +112,7 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
 
     match Args.Format
     {
-        UnpackFormat::Zen =>
+        EUnpackFormat::Zen =>
         {
             let Progress = MakeProgressBar(Targets.len());
 
@@ -121,7 +128,7 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
 
             Progress.finish_and_clear();
         }
-        UnpackFormat::Legacy =>
+        EUnpackFormat::Legacy =>
         {
             let Version = Args.Version.context("--version is required for legacy extraction")?;
             let TargetIds: Vec<FPackageId> = Targets.iter().map(|Target| Target.PackageId).collect();
@@ -179,6 +186,67 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
 
     Ok(())
 }
+
+/*
+================
+Target discovery
+================
+*/
+
+#[derive(Debug)]
+struct FUnpackTarget
+{
+    PackageId: FPackageId,
+    RelPath: PathBuf,
+}
+
+fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<FUnpackTarget>>
+{
+    let mut Targets: Vec<FUnpackTarget> = Vec::new();
+
+    let LoweredFilters: Vec<String> = Filters
+        .iter()
+        .map(|Filter| Filter.replace('\\', "/").to_ascii_lowercase())
+        .collect();
+
+    let mut Seen: HashSet<FPackageId> = HashSet::new();
+    for Package in Env.Packages()
+    {
+        let RedirectedId = Env.ResolvePackageRedirect(Package.Id);
+
+        // Redirect can yield a package we've already seen
+        if !Seen.insert(RedirectedId)
+        {
+            continue;
+        }
+
+        let ChunkPath = Env.ChunkPath(FIoChunkId::FromPackageId(RedirectedId, 0, EIoChunkType::ExportBundleData))
+            .or_else(|| Env.ChunkPath(FIoChunkId::FromPackageId(Package.Id, 0, EIoChunkType::ExportBundleData)))
+            .unwrap_or_else(|| format!("_unnamed/{:016X}.uasset", RedirectedId.Raw()));
+
+        let RelPath = NormalizeChunkPath(&ChunkPath)?;
+
+        if !LoweredFilters.is_empty()
+        {
+            let FilterPath = RelPath.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+
+            if !LoweredFilters.iter().any(|Pattern| FilterPath.contains(Pattern.as_str()))
+            {
+                continue;
+            }
+        }
+
+        Targets.push(FUnpackTarget { PackageId: RedirectedId, RelPath });
+    }
+
+    Ok(Targets)
+}
+
+/*
+================
+Package processing
+================
+*/
 
 fn UnpackZenTarget(Args: &FUnpackArgs, Env: &FIoStoreEnvironment, Target: &FUnpackTarget) -> Result<()>
 {
@@ -246,6 +314,12 @@ fn WriteAssetBundle(UassetPath: &Path, Bundle: &FSerializedAssetBundle) -> Resul
     Ok(())
 }
 
+/*
+================
+Helpers
+================
+*/
+
 fn NormalizeChunkPath(RawPath: &str) -> Result<PathBuf>
 {
     let mut Out = PathBuf::with_capacity(RawPath.len());
@@ -297,74 +371,6 @@ fn NormalizeChunkPath(RawPath: &str) -> Result<PathBuf>
     Ok(Out)
 }
 
-fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<FUnpackTarget>>
-{
-    let mut Targets: Vec<FUnpackTarget> = Vec::new();
-
-    let LoweredFilters: Vec<String> = Filters
-        .iter()
-        .map(|Filter| Filter.replace('\\', "/").to_ascii_lowercase())
-        .collect();
-
-    let mut Seen: HashSet<FPackageId> = HashSet::new();
-    for Package in Env.Packages()
-    {
-        let RedirectedId = Env.ResolvePackageRedirect(Package.Id);
-
-        // Redirect can yield a package we've already seen
-        if !Seen.insert(RedirectedId)
-        {
-            continue;
-        }
-
-        let ChunkPath = Env.ChunkPath(FIoChunkId::FromPackageId(RedirectedId, 0, EIoChunkType::ExportBundleData))
-            .or_else(|| Env.ChunkPath(FIoChunkId::FromPackageId(Package.Id, 0, EIoChunkType::ExportBundleData)))
-            .unwrap_or_else(|| format!("_unnamed/{:016X}.uasset", RedirectedId.Raw()));
-
-        let RelPath = NormalizeChunkPath(&ChunkPath)?;
-
-        if !LoweredFilters.is_empty()
-        {
-            let FilterPath = RelPath.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
-
-            if !LoweredFilters.iter().any(|Pattern| FilterPath.contains(Pattern.as_str()))
-            {
-                continue;
-            }
-        }
-
-        Targets.push(FUnpackTarget { PackageId: RedirectedId, RelPath });
-    }
-
-    Ok(Targets)
-}
-
-/*
-================
-UnpackFormat
-================
-*/
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum UnpackFormat
-{
-    Legacy,
-    Zen,
-}
-
-/*
-================
-FUnpackTarget
-================
-*/
-
-#[derive(Debug)]
-struct FUnpackTarget
-{
-    PackageId: FPackageId,
-    RelPath: PathBuf,
-}
-
 /*
 ================
 Tests
@@ -374,10 +380,11 @@ Tests
 #[cfg(test)]
 mod Tests
 {
-    use super::*;
-    use rstest::rstest;
 
-    #[rstest]
+use super::*;
+use rstest::rstest;
+
+#[rstest]
 #[case("../../../Game/Content/Foo.uasset", PathBuf::from("Game/Content/Foo.uasset"))]
 #[case("../../../../Game/Plugins/DLC/Content/Bar.uasset", PathBuf::from("Game/Plugins/DLC/Content/Bar.uasset"))]
 #[case("../Foo.uasset", PathBuf::from("Foo.uasset"))]
