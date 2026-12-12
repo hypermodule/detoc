@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, ValueEnum};
 use fs_err as fs;
 use detoc::common::{EIoChunkType, FGuid, FIoChunkId, FPackageId};
-use detoc::container::{FContainerOptions, FIoStoreEnvironment};
+use detoc::container::{FContainerOptions, FIoStoreContainer, FIoStoreEnvironment};
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
 use detoc::io::FAesKey;
 use crate::common::{FVersionArg, MakeProgressBar, MakeSpinner, ParallelForEach};
@@ -27,9 +27,13 @@ pub struct FUnpackArgs
     #[arg(short = 'o', long = "output", default_value = "./DetocOutput")]
     pub Output: PathBuf,
 
-    /// Only unpack packages whose path contains SUBSTRING (can be specified multiple times)
+    /// Only unpack assets whose path contains SUBSTRING (can be specified multiple times)
     #[arg(short = 'f', long = "filter", value_name = "SUBSTRING")]
     pub Filters: Vec<String>,
+
+    /// Only unpack assets belonging to the specified container (can be specified multiple times)
+    #[arg(short = 'c', long = "container", value_name = "NAME")]
+    pub Containers: Vec<String>,
 
     /// Run full unpack logic but without writing anything to disk (useful for debugging detoc)
     #[arg(long = "dry-run")]
@@ -81,6 +85,15 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
         }
     }
 
+    let TargetContainers = if Args.Containers.is_empty()
+    {
+        Env.Containers.iter().collect()
+    }
+    else
+    {
+        GatherTargetContainers(&Env, &Args.Containers)?
+    };
+
     if Args.bScriptObjects
     {
         let ScriptObjectsBytes = Env.ReadChunk(FIoChunkId::SCRIPT_OBJECTS)
@@ -95,10 +108,10 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
         }
     }
 
-    let Targets = GatherTargets(&Env, &Args.Filters)?;
+    let Targets = GatherTargets(&Env, &TargetContainers, &Args.Filters)?;
     if Targets.is_empty()
     {
-        eprintln!("No matching packages found");
+        eprintln!("No matching assets found");
         return Ok(());
     }
 
@@ -194,7 +207,45 @@ struct FUnpackTarget
     RelPath: PathBuf,
 }
 
-fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<FUnpackTarget>>
+fn GatherTargetContainers<'a>(
+    Env: &'a FIoStoreEnvironment,
+    ContainerNames: &[String]
+) -> Result<Vec<&'a FIoStoreContainer>>
+{
+    let mut MatchedNames: HashSet<&'a str> = HashSet::new();
+    let mut Missing: Vec<&str> = Vec::new();
+
+    for ContainerName in ContainerNames
+    {
+        let Stem = match ContainerName.rsplit_once('.')
+        {
+            Some((Stem, Ext)) if Ext.eq_ignore_ascii_case("utoc") => Stem,
+            _ => ContainerName,
+        };
+
+        match Env.FindContainer(Stem)
+        {
+            Some(Container) => { MatchedNames.insert(Container.Name.as_str()); }
+            None => { Missing.push(ContainerName.as_str()); }
+        }
+    }
+
+    if !Missing.is_empty()
+    {
+        bail!("Container(s) not found: {}", Missing.join(", "));
+    }
+
+    Ok(Env.Containers
+        .iter()
+        .filter(|Container| MatchedNames.contains(Container.Name.as_str()))
+        .collect())
+}
+
+fn GatherTargets(
+    Env: &FIoStoreEnvironment,
+    Containers: &[&FIoStoreContainer],
+    Filters: &[String],
+) -> Result<Vec<FUnpackTarget>>
 {
     let mut Targets: Vec<FUnpackTarget> = Vec::new();
 
@@ -204,7 +255,7 @@ fn GatherTargets(Env: &FIoStoreEnvironment, Filters: &[String]) -> Result<Vec<FU
         .collect();
 
     let mut Seen: HashSet<FPackageId> = HashSet::new();
-    for Package in Env.Packages()
+    for Package in Containers.iter().flat_map(|Container| Container.Packages())
     {
         let RedirectedId = Env.ResolvePackageRedirect(Package.Id);
 

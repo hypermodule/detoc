@@ -60,7 +60,12 @@ fn OpenDirectory(Dir: &Path, Options: &FContainerOptions) -> Result<Self>
 
     Ok(Self { Containers })
 }
-    
+
+pub fn FindContainer(&self, Name: &str) -> Option<&FIoStoreContainer>
+{
+    self.Containers.iter().find(|Container| Container.Name.eq_ignore_ascii_case(Name))
+}
+
 pub fn FindChunk(&self, ChunkId: FIoChunkId) -> Option<FChunkInfo<'_>>
 {
     self.Containers.iter().find_map(|Container| Container.FindChunk(ChunkId))
