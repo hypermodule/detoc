@@ -75,7 +75,7 @@ pub fn HashContainerContents(&self) -> FIoContainerId
 
     for Meta in &self.ChunkMetas
     {
-        Hasher.update(Meta.ChunkHash.AsBytes::<20>());
+        Hasher.update(Meta.ChunkHash.AsBytes());
     }
 
     let mut ContentHash = [0u8; 8];
@@ -387,19 +387,8 @@ pub fn Read(
     TocCompressedBlockEntryCount: u32,
 ) -> Result<Self>
 {
-    let mut ChunkMetas = Vec::with_capacity(TocEntryCount as usize);
-    for _ in 0..TocEntryCount
-    {
-        let Hash = Ar.ReadFixedBytes::<20>()?;
-        ChunkMetas.push(FIoChunkHash::FromBytes(&Hash));
-    }
-
-    let mut CompressedBlockMetas = Vec::with_capacity(TocCompressedBlockEntryCount as usize);
-    for _ in 0..TocCompressedBlockEntryCount
-    {
-        let Hash = Ar.ReadFixedBytes::<20>()?;
-        CompressedBlockMetas.push(FIoChunkHash::FromBytes(&Hash));
-    }
+    let ChunkMetas = Ar.ReadArray(TocEntryCount as usize, FIoChunkHash::Read)?;
+    let CompressedBlockMetas = Ar.ReadArray(TocCompressedBlockEntryCount as usize, FIoChunkHash::Read)?;
 
     Ok(Self { ChunkMetas, CompressedBlockMetas })
 }

@@ -116,30 +116,30 @@ FIoChunkHash
 */
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct FIoChunkHash([u8; 32]);
+pub struct FIoChunkHash([u8; 20]);
 
 impl FIoChunkHash
 {
 
-pub fn FromBytes<const N: usize>(Bytes: &[u8; N]) -> Self
+pub fn HashSlice(Data: &[u8]) -> Self
 {
-    const { assert!(N == 20 || N == 32, "FIoChunkHash length must be 20 or 32 bytes") };
-    let mut Data = [0u8; 32];
-    Data[..N].copy_from_slice(Bytes);
-    Self(Data)
+    let Hash = blake3::hash(Data);
+    Self(Hash.as_bytes()[..20].try_into().unwrap())
 }
 
-pub fn AsBytes<const N: usize>(&self) -> &[u8; N]
+pub fn AsBytes(&self) -> &[u8; 20]
 {
-    const { assert!(N == 20 || N == 32, "FIoChunkHash length must be 20 or 32 bytes") };
-    self.0[..N].try_into().unwrap()
+    &self.0
 }
-    
-pub fn FromBlake3(Hash: &[u8; 32]) -> Self
+
+pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 {
-    let mut Data = [0u8; 32];
-    Data[..20].copy_from_slice(&Hash[0..20]);
-    Self(Data)
+    Ok(Self(Ar.ReadFixedBytes::<20>()?))
+}
+
+pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
+{
+    Ar.WriteBytes(&self.0)
 }
 
 } // impl FIoChunkHash

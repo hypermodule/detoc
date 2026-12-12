@@ -100,7 +100,7 @@ fn WriteChunkLine(Chunk: &FChunkInfo<'_>, Args: &FListArgs, Out: &mut impl Write
 
     if Args.bShowHash
     {
-        write!(Out, ",{}", hex::encode(Chunk.HashBytes()))?;
+        write!(Out, ",{}", hex::encode(Chunk.Hash().AsBytes()))?;
     }
 
     if Args.bShowPackageId

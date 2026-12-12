@@ -1,6 +1,8 @@
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
-use anyhow::{anyhow, Context, Result};
+use std::fs;
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use anyhow::{Context, Result};
 use crate::io::{ECompressionMethod, FAesKey, FileWriter};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::toc::{FIoOffsetAndLength, FIoStoreTocCompressedBlockEntry, FIoStoreTocEntryMeta};
@@ -16,9 +18,7 @@ FIoStoreWriter
 
 pub struct FIoStoreWriter
 {
-    TocVersion: EIoStoreTocVersion,
-    ContainerHeaderVersion: EIoContainerHeaderVersion,
-    CompressionBlockSize: u32,
+    TocPath: PathBuf,
     CompressionMethod: Option<ECompressionMethod>,
     State: Mutex<FWriterState>,
 }
@@ -34,10 +34,7 @@ pub fn New<P: AsRef<Path>>(
     CompressionMethod: Option<ECompressionMethod>
 ) -> Result<Self>
 {
-    let TocPath = TocPath.as_ref();
-
-    let TocAr = FileWriter::Create(TocPath)?;
-    let CasAr = FileWriter::Create(TocPath.with_extension("ucas"))?;
+    let TocPath = TocPath.as_ref().to_path_buf();
 
     let Name = TocPath
         .file_stem()
@@ -45,19 +42,19 @@ pub fn New<P: AsRef<Path>>(
         .to_string_lossy();
 
     let ContainerId = FIoContainerId::FromName(&Name);
+    let CasAr = FileWriter::Create(TocPath.with_extension("ucas"))?;
     let Toc = FIoStoreTocResource::New(TocVersion, ContainerId, MountPoint);
-    let ContainerHeader = FIoContainerHeader::New(ContainerHeaderVersion, Toc.ContainerId);
-    let CompressionBlockSize = Toc.CompressionBlockSize;
+    let ContainerHeader = FIoContainerHeader::New(ContainerHeaderVersion, ContainerId);
 
-    let State = Mutex::new(FWriterState { TocAr, CasAr, Toc, ContainerHeader });
+    let State = Mutex::new(FWriterState { Cas: CasAr, Toc, ContainerHeader });
 
-    Ok(Self { TocVersion, ContainerHeaderVersion, CompressionBlockSize, CompressionMethod, State })
+    Ok(Self { TocPath, CompressionMethod, State })
 }
 
 pub fn WriteChunk(&self, ChunkId: FIoChunkId, Data: &[u8], Path: Option<&str>) -> Result<()>
 {
     let Compressed = self.CompressChunk(ChunkId, Data)?;
-    let mut State = self.LockState()?;
+    let mut State = self.State.lock().unwrap();
     State.WriteCompressedChunk(Compressed, Path)
 }
 
@@ -70,7 +67,7 @@ pub fn WritePackageChunk(
 ) -> Result<()>
 {
     let Compressed = self.CompressChunk(ChunkId, Data)?;
-    let mut State = self.LockState()?;
+    let mut State = self.State.lock().unwrap();
     State.WriteCompressedChunk(Compressed, Path)?;
     State.ContainerHeader.AddPackage(ChunkId.PackageId(), StoreEntry);
     Ok(())
@@ -78,7 +75,7 @@ pub fn WritePackageChunk(
 
 pub fn Finalize(self) -> Result<()>
 {
-    let mut State = self.LockState()?;
+    let mut State = self.State.lock().unwrap();
 
     // Replace ContainerId with one that doesn't only depend on the file name
     let ContainerId = State.Toc.HashContainerContents();
@@ -86,27 +83,15 @@ pub fn Finalize(self) -> Result<()>
     State.ContainerHeader.ContainerId = ContainerId;
 
     let ContainerHeaderBytes = State.ContainerHeader.ToBytes()?;
-    let ChunkId = FIoChunkId::FromContainerId(State.ContainerHeader.ContainerId);
-    let Header = self.CompressChunk(ChunkId, &ContainerHeaderBytes)?;
-    State.WriteCompressedChunk(Header, None)?;
+    let ChunkId = FIoChunkId::FromContainerId(ContainerId);
+    let HeaderChunk = self.CompressChunk(ChunkId, &ContainerHeaderBytes)?;
+    State.WriteCompressedChunk(HeaderChunk, None)?;
+
+    State.Cas.Flush()?;
 
     let TocBytes = State.Toc.ToBytes()?;
-    State.TocAr.WriteBytes(&TocBytes)?;
-
-    State.CasAr.Flush()?;
-    State.TocAr.Flush()?;
-
-    Ok(())
-}
-
-pub fn TocVersion(&self) -> EIoStoreTocVersion
-{
-    self.TocVersion
-}
-
-pub fn ContainerHeaderVersion(&self) -> EIoContainerHeaderVersion
-{
-    self.ContainerHeaderVersion
+    fs::write(&self.TocPath, TocBytes)
+        .with_context(|| format!("Failed to write toc '{:?}'", self.TocPath))
 }
 
 pub fn AddLocalizedPackage(&self, SourcePackageName: &str)
@@ -119,12 +104,7 @@ pub fn AddPackageRedirect(&self, SourcePackageName: &str, RedirectPackageId: FPa
     self.State.lock().unwrap().ContainerHeader.AddPackageRedirect(SourcePackageName, RedirectPackageId);
 }
 
-fn LockState(&self) -> Result<MutexGuard<'_, FWriterState>>
-{
-    self.State.lock().map_err(|_| anyhow!("FIoStoreWriter lock poisoned"))
-}
-
-fn CompressChunk(&self, ChunkId: FIoChunkId, Data: &[u8]) -> Result<FCompressedChunk>
+fn CompressChunk<'a>(&self, ChunkId: FIoChunkId, Data: &'a [u8]) -> Result<FCompressedChunk<'a>>
 {
     let EffectiveCompressionMethod = match ChunkId.ChunkType()
     {
@@ -132,43 +112,19 @@ fn CompressChunk(&self, ChunkId: FIoChunkId, Data: &[u8]) -> Result<FCompressedC
         _ => self.CompressionMethod,
     };
 
-    let BlockSize = self.CompressionBlockSize as usize;
+    let BlockSize = FIoStoreTocResource::DEFAULT_BLOCK_SIZE as usize;
 
     let mut Blocks = Vec::with_capacity(Data.len().div_ceil(BlockSize));
     for Block in Data.chunks(BlockSize)
     {
-        let UncompressedSize = u32::try_from(Block.len())?;
-        let mut BlockData = None;
-        let mut BlockCompression = None;
-
-        if let Some(CompressionMethod) = EffectiveCompressionMethod
-        {
-            let mut Compressed = Vec::with_capacity(Block.len());
-            CompressionMethod.Compress(Block, &mut Compressed)?;
-
-            if Compressed.len() < UncompressedSize as usize
-            {
-                BlockData = Some(Compressed);
-                BlockCompression = Some(CompressionMethod);
-            }
-        }
-
-        Blocks.push(FCompressedBlock
-        {
-            Data: BlockData.unwrap_or_else(|| Block.to_vec()),
-            UncompressedSize,
-            CompressionMethod: BlockCompression,
-        });
+        Blocks.push(CompressBlock(Block, EffectiveCompressionMethod)?);
     }
-
-    let Hash = blake3::hash(Data);
-    let ChunkHash = FIoChunkHash::FromBlake3(Hash.as_bytes());
 
     Ok(FCompressedChunk
     {
         ChunkId,
         UncompressedSize: Data.len() as u64,
-        ChunkHash,
+        ChunkHash: FIoChunkHash::HashSlice(Data),
         Blocks,
     })
 }
@@ -183,8 +139,7 @@ FWriterState
 
 struct FWriterState
 {
-    TocAr: FileWriter,
-    CasAr: FileWriter,
+    Cas: FileWriter,
     Toc: FIoStoreTocResource,
     ContainerHeader: FIoContainerHeader,
 }
@@ -192,9 +147,9 @@ struct FWriterState
 impl FWriterState
 {
 
-fn WriteCompressedChunk(&mut self, Chunk: FCompressedChunk, Path: Option<&str>) -> Result<()>
+fn WriteCompressedChunk(&mut self, Chunk: FCompressedChunk<'_>, Path: Option<&str>) -> Result<()>
 {
-    let StartBlock = u64::try_from(self.Toc.CompressionBlocks.len())?;
+    let StartBlock = self.Toc.CompressionBlocks.len() as u64;
     let CompressionBlockSize = self.Toc.CompressionBlockSize;
 
     let mut Flags = FIoStoreTocEntryMetaFlags::empty();
@@ -205,18 +160,18 @@ fn WriteCompressedChunk(&mut self, Chunk: FCompressedChunk, Path: Option<&str>) 
 
     for Block in Chunk.Blocks
     {
-        let Offset = self.CasAr.Position();
+        let Offset = self.Cas.Position();
 
-        self.CasAr.WriteBytes(&Block.Data)?;
+        self.Cas.WriteBytes(&Block.Data)?;
 
         let PaddingSize = Block.Data.len().next_multiple_of(FAesKey::BLOCK_SIZE) - Block.Data.len();
         if PaddingSize > 0
         {
             let Zeros = [0u8; FAesKey::BLOCK_SIZE];
-            self.CasAr.WriteBytes(&Zeros[..PaddingSize])?;
+            self.Cas.WriteBytes(&Zeros[..PaddingSize])?;
         }
 
-        let CompressedSize = u32::try_from(Block.Data.len())?;
+        let CompressedSize = Block.Data.len() as u32;
 
         let mut CompressionMethodIndex = 0;
         if let Some(CompressionMethod) = Block.CompressionMethod
@@ -250,17 +205,45 @@ FCompressedChunk
 ================
 */
 
-struct FCompressedChunk
+struct FCompressedChunk<'a>
 {
     ChunkId: FIoChunkId,
     UncompressedSize: u64,
     ChunkHash: FIoChunkHash,
-    Blocks: Vec<FCompressedBlock>,
+    Blocks: Vec<FCompressedBlock<'a>>,
 }
 
-struct FCompressedBlock
+struct FCompressedBlock<'a>
 {
-    Data: Vec<u8>,
+    Data: Cow<'a, [u8]>,
     UncompressedSize: u32,
     CompressionMethod: Option<ECompressionMethod>,
+}
+
+fn CompressBlock(Block: &[u8], Method: Option<ECompressionMethod>) -> Result<FCompressedBlock<'_>>
+{
+    let UncompressedSize = Block.len() as u32;
+
+    if let Some(Method) = Method
+    {
+        let mut Compressed = Vec::with_capacity(Block.len());
+        Method.Compress(Block, &mut Compressed)?;
+
+        if Compressed.len() < Block.len()
+        {
+            return Ok(FCompressedBlock
+            {
+                Data: Cow::Owned(Compressed),
+                UncompressedSize,
+                CompressionMethod: Some(Method),
+            });
+        }
+    }
+
+    Ok(FCompressedBlock
+    {
+        Data: Cow::Borrowed(Block),
+        UncompressedSize,
+        CompressionMethod: None,
+    })
 }

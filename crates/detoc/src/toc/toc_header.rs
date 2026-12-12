@@ -333,38 +333,35 @@ pub fn New(ChunkHash: FIoChunkHash, Flags: FIoStoreTocEntryMetaFlags) -> Self
 
 pub fn Read(Ar: &mut FBinaryReader, Version: EIoStoreTocVersion) -> Result<Self>
 {
-    if Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
-    {
-        let HashBytes = Ar.ReadFixedBytes::<20>()?;
-        let ChunkHash = FIoChunkHash::FromBytes(&HashBytes);
-        let Flags = FIoStoreTocEntryMetaFlags::Read(Ar)?;
-        Ar.ReadFixedBytes::<3>()?; // Padding
+    let ChunkHash = FIoChunkHash::Read(Ar)?;
 
-        Ok(Self { ChunkHash, Flags })
+    let Flags = if Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
+    {
+        let Flags = FIoStoreTocEntryMetaFlags::Read(Ar)?;
+        Ar.Skip(3)?; // Padding
+        Flags
     }
     else
     {
-        let HashBytes = Ar.ReadFixedBytes::<32>()?;
-        let ChunkHash = FIoChunkHash::FromBytes(&HashBytes);
-        let Flags = FIoStoreTocEntryMetaFlags::Read(Ar)?;
+        Ar.Skip(12)?; // Legacy FIoChunkHash padding
+        FIoStoreTocEntryMetaFlags::Read(Ar)?
+    };
 
-        Ok(Self { ChunkHash, Flags })
-    }
+    Ok(Self { ChunkHash, Flags })
 }
 
 pub fn Write(&self, Ar: &mut FBinaryWriter, Version: EIoStoreTocVersion) -> Result<()>
 {
+    self.ChunkHash.Write(Ar)?;
+
     if Version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash
     {
-        let HashBytes = self.ChunkHash.AsBytes::<20>();
-        Ar.WriteBytes(HashBytes)?;
         self.Flags.Write(Ar)?;
         Ar.WriteBytes(&[0u8; 3])?; // Padding
     }
     else
     {
-        let HashBytes = self.ChunkHash.AsBytes::<32>();
-        Ar.WriteBytes(HashBytes)?;
+        Ar.WriteBytes(&[0u8; 12])?; // Legacy FIoChunkHash padding
         self.Flags.Write(Ar)?;
     }
 
