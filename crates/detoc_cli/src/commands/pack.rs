@@ -82,9 +82,9 @@ pub fn Run(Args: &FPackArgs) -> Result<()>
 
     let MountPoint = NormalizeMountPoint(&Args.MountPoint);
 
-    let TargetSpinner = MakeSpinner("Scanning input directory for assets...");
+    let Spinner = MakeSpinner("Scanning input directory for assets...");
     let Targets = GatherTargets(&Args.Input, &MountPoint, &Args.Filters);
-    TargetSpinner.finish_and_clear();
+    Spinner.finish_and_clear();
 
     let Targets = Targets?;
     if Targets.is_empty()

@@ -71,10 +71,10 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
     let Options = FContainerOptions { AesKeys, ParseContainerHeader: Some(EngineVersion) };
 
     let Spinner = MakeSpinner("Opening containers...");
-    let EnvResult = FIoStoreEnvironment::Open(&Args.Input, &Options);
+    let Env = FIoStoreEnvironment::Open(&Args.Input, &Options);
     Spinner.finish_and_clear();
 
-    let Env = EnvResult?;
+    let Env = Env?;
     ensure!(!Env.Containers.is_empty(), "No .utoc containers found in '{}'", Args.Input.display());
 
     if Args.Format == EUnpackFormat::Legacy
