@@ -166,6 +166,9 @@ pub fn Write(&self, Ar: &mut FBinaryWriter, EngineVersion: EEngineVersion, Desir
         |Export, Writer| Export.Write(Writer, PackageFileVersion, bUsesUnversionedPropertySerialization)
     )?;
 
+    Summary.CellImports = FCountOffsetPair::New(0, Ar.Position())?;
+    Summary.CellExports = FCountOffsetPair::New(0, Ar.Position())?;
+
     if self.DependsMap.is_empty()
     {
         Summary.DependsOffset = 0;
