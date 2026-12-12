@@ -99,18 +99,6 @@ pub fn FromString(Value: &str) -> Result<Self>
     }
 }
 
-pub fn HasZenTrailingMagic(self) -> bool
-{
-    use EEngineVersion::*;
-
-    match self
-    {
-        UE5_0 | UE5_1 | UE5_2 => false,
-        UE5_3 | UE5_4 | UE5_5 | UE5_6 | UE5_7 => true,
-        UE5_8 => false,
-    }
-}
-
 pub fn ShaderMapHashSize(self) -> usize
 {
     use EEngineVersion::*;

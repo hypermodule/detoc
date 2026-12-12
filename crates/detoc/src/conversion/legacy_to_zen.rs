@@ -810,11 +810,7 @@ fn SerializeZenPackage(
     let mut StoreEntry = FFilePackageStoreEntry::default();
     ZenHeader.Write(&mut Writer, ZenHeader.ContainerHeaderVersion, &mut StoreEntry)?;
 
-    let mut Uexp = Uexp;
-    if !EngineVersion.HasZenTrailingMagic()
-    {
-        Uexp = Uexp.strip_suffix(&FLegacyPackageFileSummary::MAGIC.to_le_bytes()).unwrap_or(Uexp);
-    }
+    let Uexp = Uexp.strip_suffix(&FLegacyPackageFileSummary::MAGIC.to_le_bytes()).unwrap_or(Uexp);
 
     if EngineVersion >= EEngineVersion::UE5_3
     {

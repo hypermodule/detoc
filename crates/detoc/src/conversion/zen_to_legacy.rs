@@ -92,9 +92,10 @@ fn SerializeAssetBundle(
         RawPackageBytes[ZenHeader.Summary.HeaderSize as usize..].to_vec()
     };
 
-    if !Ctx.EngineVersion.HasZenTrailingMagic()
+    let Magic = FLegacyPackageFileSummary::MAGIC.to_le_bytes();
+    if !Uexp.ends_with(&Magic)
     {
-        Uexp.extend_from_slice(&FLegacyPackageFileSummary::MAGIC.to_le_bytes());
+        Uexp.extend_from_slice(&Magic);
     }
 
     // .ubulk, .uptnl, .m.ubulk

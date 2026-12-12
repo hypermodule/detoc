@@ -16,6 +16,7 @@ use detoc::zen::FZenPackageHeader;
 #[case(EEngineVersion::UE5_6, "tests/UE5_6/ContainerExample")]
 #[case(EEngineVersion::UE5_7, "tests/UE5_7/ContainerExample")]
 #[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerExample")]
+#[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerExample1")]
 fn TestLegacyToZenConversion(#[case] EngineVersion: EEngineVersion, #[case] ContainerDir: &str) -> Result<()>
 {
     let PackageFileVersion = EngineVersion.PackageFileVersion();
@@ -71,8 +72,16 @@ fn TestLegacyToZenConversion(#[case] EngineVersion: EEngineVersion, #[case] Cont
 
         let OriginalPayload = &OriginalBytes[OriginalHeader.Summary.HeaderSize as usize..];
         let ConvertedPayload = &Converted.PackageData[ConvertedHeader.Summary.HeaderSize as usize..];
-        assert_eq!(ConvertedPayload.len(), OriginalPayload.len(), "Export payload byte length mismatch for {PackageName}");
-        assert_eq!(ConvertedPayload, OriginalPayload, "Export payload bytes differ for {PackageName}");
+        let ExpectedPayload = if OriginalPayload == LegacyBundle.Uexp.as_slice()
+        {
+            &OriginalPayload[..OriginalPayload.len() - size_of::<u32>()]
+        }
+        else
+        {
+            OriginalPayload
+        };
+        assert_eq!(ConvertedPayload.len(), ExpectedPayload.len(), "Export payload byte length mismatch for {PackageName}");
+        assert_eq!(ConvertedPayload, ExpectedPayload, "Export payload bytes differ for {PackageName}");
     }
 
     Ok(())

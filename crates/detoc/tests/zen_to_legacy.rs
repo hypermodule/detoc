@@ -17,6 +17,7 @@ use detoc::zen::FZenPackageHeader;
 #[case(EEngineVersion::UE5_6, "tests/UE5_6/ContainerExample")]
 #[case(EEngineVersion::UE5_7, "tests/UE5_7/ContainerExample")]
 #[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerExample")]
+#[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerExample1")]
 fn TestZenToLegacyConversion(#[case] EngineVersion: EEngineVersion, #[case] ContainerDir: &str) -> Result<()>
 {
     let Options = FContainerOptions { ParseContainerHeader: Some(EngineVersion), ..Default::default() };
@@ -137,12 +138,14 @@ fn ValidateLegacyBundle(
         FPackageIndex::Export(ExportIndex) => (ExportIndex as usize) < ExportCount,
     };
 
+    let mut MaxUexpDataEnd = 0usize;
     for Export in &LegacyHeader.Exports
     {
         let Indexes = [Export.ClassIndex, Export.SuperIndex, Export.TemplateIndex, Export.OuterIndex];
         assert!(Indexes.into_iter().all(&IsValidIndex), "Invalid export index in {PackageName}");
         let End = usize::try_from(Export.SerialOffset)?.checked_add(usize::try_from(Export.SerialSize)?);
         assert!(End.is_some_and(|E| E <= UexpPayloadLen), "Export serial range out of bounds in {PackageName}");
+        MaxUexpDataEnd = MaxUexpDataEnd.max(End.unwrap());
     }
 
     assert!(
@@ -164,30 +167,41 @@ fn ValidateLegacyBundle(
         let Size = usize::try_from(Resource.SerialSize)?;
         let Offset = usize::try_from(Resource.SerialOffset)?;
 
-        let (BufLen, RelOffset) = if (Flags & BULKDATA_OPTIONAL_PAYLOAD) != 0
+        let (BufLen, RelOffset, bInUexp) = if (Flags & BULKDATA_OPTIONAL_PAYLOAD) != 0
         {
-            (Bundle.Uptnl.as_deref().context("Missing .uptnl")?.len(), Offset)
+            (Bundle.Uptnl.as_deref().context("Missing .uptnl")?.len(), Offset, false)
         }
         else if (Flags & (BULKDATA_PAYLOAD_IN_SEPARATE_FILE | BULKDATA_MEMORY_MAPPED_PAYLOAD))
             == (BULKDATA_PAYLOAD_IN_SEPARATE_FILE | BULKDATA_MEMORY_MAPPED_PAYLOAD)
         {
-            (Bundle.Mubulk.as_deref().context("Missing .m.ubulk")?.len(), Offset)
+            (Bundle.Mubulk.as_deref().context("Missing .m.ubulk")?.len(), Offset, false)
         }
         else if (Flags & BULKDATA_PAYLOAD_IN_SEPARATE_FILE) != 0
         {
-            (Bundle.Ubulk.as_deref().context("Missing .ubulk")?.len(), Offset)
+            (Bundle.Ubulk.as_deref().context("Missing .ubulk")?.len(), Offset, false)
         }
         else if (Flags & BULKDATA_PAYLOAD_AT_END_OF_FILE) != 0
         {
-            (UexpPayloadLen, Offset.checked_sub(TotalHeaderSize).context("DataResource offset < TotalHeaderSize")?)
+            (UexpPayloadLen, Offset.checked_sub(TotalHeaderSize).context("DataResource offset < TotalHeaderSize")?, true)
         }
         else
         {
             continue;
         };
 
-        assert!(RelOffset.checked_add(Size).is_some_and(|End| End <= BufLen), "DataResource out of bounds in {PackageName}");
+        let End = RelOffset.checked_add(Size);
+        assert!(End.is_some_and(|E| E <= BufLen), "DataResource out of bounds in {PackageName}");
+        if bInUexp
+        {
+            MaxUexpDataEnd = MaxUexpDataEnd.max(End.unwrap());
+        }
     }
+
+    assert_eq!(
+        MaxUexpDataEnd,
+        UexpPayloadLen,
+        "Unexpected trailing bytes before .uexp magic in {PackageName}"
+    );
 
     Ok(())
 }
