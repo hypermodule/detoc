@@ -16,7 +16,7 @@ use detoc::zen::FZenPackageHeader;
 #[case(EEngineVersion::UE5_6, "tests/UE5_6/ContainerExample")]
 #[case(EEngineVersion::UE5_7, "tests/UE5_7/ContainerExample")]
 #[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerExample")]
-fn TestZenToLegacyConversion(#[case] EngineVersion: EEngineVersion, #[case] ContainerDir: &str) -> Result<()>
+fn TestLegacyToZenConversion(#[case] EngineVersion: EEngineVersion, #[case] ContainerDir: &str) -> Result<()>
 {
     let PackageFileVersion = EngineVersion.PackageFileVersion();
     let ContainerHeaderVersion = EngineVersion.ContainerHeaderVersion();

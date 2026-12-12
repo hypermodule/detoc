@@ -319,6 +319,11 @@ fn BuildPreloadDependencies(ZenHeader: &FZenPackageHeader, Exports: &mut [FObjec
 
         for (Dep, BundleHeader) in Deps.iter_mut().zip(&ZenHeader.DependencyBundleHeaders)
         {
+            if BundleHeader.FirstEntryIndex < 0 // It's -1 when export has no dependency bundle entries
+            {
+                continue;
+            }
+
             let FirstEntryIndex = usize::try_from(BundleHeader.FirstEntryIndex)?;
 
             // CreateBeforeCreateDependencies

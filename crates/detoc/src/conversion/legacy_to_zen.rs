@@ -362,6 +362,14 @@ struct FDependencyGraphNode
     CommandType: EExportCommandType,
 }
 
+struct FExportPreloadDependencies<'a>
+{
+    CreateBeforeCreate: &'a [FPackageIndex],
+    SerializeBeforeCreate: &'a [FPackageIndex],
+    CreateBeforeSerialize: &'a [FPackageIndex],
+    SerializeBeforeSerialize: &'a [FPackageIndex],
+}
+
 fn BuildDependencyBundles(
     LegacyHeader: &FLegacyPackageHeader,
     ImportTable: &FZenImportTable,
@@ -370,6 +378,7 @@ fn BuildDependencyBundles(
 ) -> Result<FZenDependencyBundles>
 {
     let ExportCount = LegacyHeader.Exports.len();
+    let mut PreloadDeps: Vec<Option<FExportPreloadDependencies<'_>>> = Vec::with_capacity(ExportCount);
     let mut ExportDependencies = HashMap::with_capacity(ExportCount * 2);
 
     for (ExportIndex, Export) in LegacyHeader.Exports.iter().enumerate()
@@ -384,7 +393,8 @@ fn BuildDependencyBundles(
         // Export's Serialize has a dependency on its own Create
         SerializeDeps.push(CreateNode);
 
-        if Export.FirstExportDependencyIndex != -1
+        let mut ExportPreloadDeps = None;
+        if Export.FirstExportDependencyIndex >= 0 // It's -1 when export has no preload dependencies
         {
             let Base = usize::try_from(Export.FirstExportDependencyIndex)?;
             let Sbs = usize::try_from(Export.SerializeBeforeSerializeDependencies)?;
@@ -399,31 +409,42 @@ fn BuildDependencyBundles(
                 ExportIndex, Base, Total, LegacyHeader.PreloadDependencies.len()
             );
 
+            let Deps = FExportPreloadDependencies
+            {
+                SerializeBeforeSerialize: &LegacyHeader.PreloadDependencies[Base..Base + Sbs],
+                CreateBeforeSerialize: &LegacyHeader.PreloadDependencies[Base + Sbs..Base + Sbs + Cbs],
+                SerializeBeforeCreate: &LegacyHeader.PreloadDependencies[Base + Sbs + Cbs..Base + Sbs + Cbs + Sbc],
+                CreateBeforeCreate: &LegacyHeader.PreloadDependencies[Base + Sbs + Cbs + Sbc..Base + Sbs + Cbs + Sbc + Cbc],
+            };
+
             // 1. CreateBeforeCreate -> CreateDeps
-            for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs + Cbs + Sbc..Base + Sbs + Cbs + Sbc + Cbc]
+            for &Dep in Deps.CreateBeforeCreate
             {
                 CreateDeps.push(FDependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Create });
             }
 
             // 2. SerializeBeforeCreate -> CreateDeps
-            for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs + Cbs..Base + Sbs + Cbs + Sbc]
+            for &Dep in Deps.SerializeBeforeCreate
             {
                 CreateDeps.push(FDependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Serialize });
             }
 
             // 3. CreateBeforeSerialize -> SerializeDeps
-            for &Dep in &LegacyHeader.PreloadDependencies[Base + Sbs..Base + Sbs + Cbs]
+            for &Dep in Deps.CreateBeforeSerialize
             {
                 SerializeDeps.push(FDependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Create });
             }
 
             // 4. SerializeBeforeSerialize -> SerializeDeps
-            for &Dep in &LegacyHeader.PreloadDependencies[Base..Base + Sbs]
+            for &Dep in Deps.SerializeBeforeSerialize
             {
                 SerializeDeps.push(FDependencyGraphNode { PackageIndex: Dep, CommandType: EExportCommandType::Serialize });
             }
+
+            ExportPreloadDeps = Some(Deps);
         }
 
+        PreloadDeps.push(ExportPreloadDeps);
         ExportDependencies.insert(CreateNode, CreateDeps);
         ExportDependencies.insert(SerializeNode, SerializeDeps);
     }
@@ -432,7 +453,7 @@ fn BuildDependencyBundles(
 
     if ContainerHeaderVersion >= EIoContainerHeaderVersion::NoExportInfo // >= UE 5.3
     {
-        Ok(BuildDependencyBundlesNew(ExportCount, &ImportTable.ImportMap, LoadOrder, &ExportDependencies))
+        Ok(BuildDependencyBundlesNew(&PreloadDeps, &ImportTable.ImportMap, LoadOrder))
     }
     else // < UE 5.3
     {
@@ -441,67 +462,61 @@ fn BuildDependencyBundles(
 }
 
 fn BuildDependencyBundlesNew(
-    ExportCount: usize,
+    PreloadDeps: &[Option<FExportPreloadDependencies<'_>>],
     ImportMap: &[FPackageObjectIndex],
     LoadOrder: Vec<FExportBundleEntry>,
-    ExportDependencies: &HashMap<FDependencyGraphNode, Vec<FDependencyGraphNode>>,
 ) -> FZenDependencyBundles
 {
-    use EExportCommandType::*;
-
-    let GatherDeps = |Entries: &mut Vec<FDependencyBundleEntry>, ToNode: &FDependencyGraphNode, FromCmd: EExportCommandType| -> u32
+    let GatherDeps = |Entries: &mut Vec<FDependencyBundleEntry>, Deps: &[FPackageIndex]| -> u32
     {
         let StartLen = Entries.len();
 
-        if let Some(Deps) = ExportDependencies.get(ToNode)
+        for &Dep in Deps
         {
-            for &FromNode in Deps
+            let bInclude = match Dep
             {
-                if FromNode.CommandType != FromCmd || FromNode.PackageIndex == ToNode.PackageIndex
-                {
-                    continue;
-                }
+                FPackageIndex::Export(_) => true,
+                FPackageIndex::Import(Index) => ImportMap.get(Index as usize).is_some_and(|Obj| Obj.IsPackageImport()),
+                FPackageIndex::Null => false,
+            };
 
-                let bInclude = match FromNode.PackageIndex
-                {
-                    FPackageIndex::Export(_) => true,
-                    FPackageIndex::Import(Index) => ImportMap.get(Index as usize).is_some_and(|Obj| Obj.IsPackageImport()),
-                    FPackageIndex::Null => false,
-                };
-
-                if bInclude
-                {
-                    Entries.push(FDependencyBundleEntry::New(FromNode.PackageIndex));
-                }
+            if bInclude
+            {
+                Entries.push(FDependencyBundleEntry::New(Dep));
             }
         }
 
         (Entries.len() - StartLen) as u32
     };
 
-    let mut DependencyBundleHeaders = Vec::with_capacity(ExportCount);
+    let mut DependencyBundleHeaders = Vec::with_capacity(PreloadDeps.len());
     let mut DependencyBundleEntries = Vec::new();
 
-    for ExportIndex in 0..ExportCount
+    for ExportDeps in PreloadDeps
     {
-        let PackageIndex = FPackageIndex::Export(ExportIndex as u32);
-        let CreateNode = FDependencyGraphNode { PackageIndex, CommandType: Create };
-        let SerializeNode = FDependencyGraphNode { PackageIndex, CommandType: Serialize };
-
-        let FirstEntryIndex = DependencyBundleEntries.len() as i32;
-        let CreateBeforeCreateDependencies = GatherDeps(&mut DependencyBundleEntries, &CreateNode, Create);
-        let SerializeBeforeCreateDependencies = GatherDeps(&mut DependencyBundleEntries, &CreateNode, Serialize);
-        let CreateBeforeSerializeDependencies = GatherDeps(&mut DependencyBundleEntries, &SerializeNode, Create);
-        let SerializeBeforeSerializeDependencies = GatherDeps(&mut DependencyBundleEntries, &SerializeNode, Serialize);
-
-        DependencyBundleHeaders.push(FDependencyBundleHeader
+        let Header = match ExportDeps
         {
-            FirstEntryIndex,
-            CreateBeforeCreateDependencies,
-            SerializeBeforeCreateDependencies,
-            CreateBeforeSerializeDependencies,
-            SerializeBeforeSerializeDependencies,
-        });
+            Some(Deps) =>
+            {
+                let FirstEntryIndex = DependencyBundleEntries.len() as i32;
+                let CreateBeforeCreateDependencies = GatherDeps(&mut DependencyBundleEntries, Deps.CreateBeforeCreate);
+                let SerializeBeforeCreateDependencies = GatherDeps(&mut DependencyBundleEntries, Deps.SerializeBeforeCreate);
+                let CreateBeforeSerializeDependencies = GatherDeps(&mut DependencyBundleEntries, Deps.CreateBeforeSerialize);
+                let SerializeBeforeSerializeDependencies = GatherDeps(&mut DependencyBundleEntries, Deps.SerializeBeforeSerialize);
+
+                FDependencyBundleHeader
+                {
+                    FirstEntryIndex,
+                    CreateBeforeCreateDependencies,
+                    SerializeBeforeCreateDependencies,
+                    CreateBeforeSerializeDependencies,
+                    SerializeBeforeSerializeDependencies,
+                }
+            }
+            None => FDependencyBundleHeader { FirstEntryIndex: -1, ..Default::default() },
+        };
+
+        DependencyBundleHeaders.push(Header);
     }
 
     FZenDependencyBundles
