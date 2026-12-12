@@ -27,7 +27,7 @@ pub fn Run(Args: &FChunkArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
         bail!("Cannot extract from '{}': No such file or directory", Args.Input.display());
     }
 
-    let Options = FContainerOptions { AesKeys, bParseContainerHeader: false };
+    let Options = FContainerOptions { AesKeys, ParseContainerHeader: None };
     let Env = FIoStoreEnvironment::Open(&Args.Input, &Options)?;
     ensure!(!Env.Containers.is_empty(), "No .utoc containers found in '{}'", Args.Input.display());
 

@@ -4,7 +4,7 @@ use std::ops::Range;
 use anyhow::{bail, Result, ensure};
 use crate::common::{EIoContainerHeaderVersion, EMappedNameType, EUnrealEngineObjectUE5Version};
 use crate::common::{EZenPackageVersion, FCustomVersion, FMappedName, SplitNameWithNumber};
-use crate::common::{FNameMap, FPackageFileVersion, FPackageId, FPackageIndex, FSHAHash};
+use crate::common::{FNameMap, FPackageFileVersion, FPackageId, FPackageIndex, FShaderMapHash};
 use crate::container::FFilePackageStoreEntry;
 use crate::io::{FBinaryReader, FBinaryWriter};
 use crate::zen::FPackageObjectIndex;
@@ -31,7 +31,7 @@ pub struct FZenPackageHeader
     pub DependencyBundleEntries: Vec<FDependencyBundleEntry>,
     pub ImportedPackageNames: Vec<String>,
     pub ImportedPackages: Vec<FPackageId>,
-    pub ShaderMapHashes: Vec<FSHAHash>,
+    pub ShaderMapHashes: Vec<FShaderMapHash>,
     pub bIsUnversioned: bool,
     pub InternalDependencyArcs: Vec<FInternalDependencyArc>,
     pub ExternalPackageDependencies: Vec<FExternalPackageDependency>,

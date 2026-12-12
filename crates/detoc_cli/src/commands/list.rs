@@ -36,7 +36,7 @@ pub struct FListArgs
 
 pub fn Run(Args: &FListArgs, AesKeys: HashMap<FGuid, FAesKey>, Out: &mut impl Write) -> Result<()>
 {
-    let Options = FContainerOptions { AesKeys, bParseContainerHeader: false };
+    let Options = FContainerOptions { AesKeys, ParseContainerHeader: None };
 
     let Env = FIoStoreEnvironment::Open(&Args.Utoc, &Options)?;
 

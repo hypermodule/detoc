@@ -111,6 +111,17 @@ pub fn HasZenTrailingMagic(self) -> bool
     }
 }
 
+pub fn ShaderMapHashSize(self) -> usize
+{
+    use EEngineVersion::*;
+
+    match self
+    {
+        UE5_0 | UE5_1 | UE5_2 | UE5_3 | UE5_4 | UE5_5 | UE5_6 | UE5_7 => 20,
+        UE5_8 => 8,
+    }
+}
+
 } // impl EEngineVersion
 
 /*

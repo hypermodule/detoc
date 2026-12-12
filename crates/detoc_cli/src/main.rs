@@ -11,7 +11,7 @@ use detoc::io::FAesKey;
 use detoc::common::FGuid;
 
 #[derive(Parser, Debug)]
-#[command(name = "detoc", version)]
+#[command(name = "detoc", disable_version_flag = true)]
 pub struct FCliArgs
 {
     #[arg(

@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use crate::io::{FAesKey, FBinaryReader};
 use crate::toc::{FCasReader, FIoStoreTocResource, TocEntryIndex};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
-use crate::common::{EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
+use crate::common::{EEngineVersion, EIoContainerHeaderVersion, EIoStoreTocVersion, FGuid};
 use crate::common::{FIoChunkHash, FIoChunkId, FPackageId};
 use crate::zen::FScriptObjectStore;
 
@@ -171,7 +171,7 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, Options: &FContainerOptions) -> Result<S
 
     let Cas = FCasReader::Open(TocPath, Toc.PartitionCount, Toc.PartitionSize)?;
 
-    let ContainerHeader = if Options.bParseContainerHeader
+    let ContainerHeader = if let Some(EngineVersion) = Options.ParseContainerHeader
     {
         let HeaderChunkId = FIoChunkId::FromContainerId(Toc.ContainerId);
 
@@ -180,7 +180,7 @@ pub fn Open<P: AsRef<Path>>(TocPath: P, Options: &FContainerOptions) -> Result<S
             Some(&EntryIndex) =>
             {
                 let Data = Toc.ReadChunk(&Cas, EntryIndex)?;
-                let Header = FIoContainerHeader::FromBytes(&Data).context("Failed to parse container header")?;
+                let Header = FIoContainerHeader::FromBytes(&Data, EngineVersion).context("Failed to parse container header")?;
                 Some(Header)
             }
             None => None,
@@ -331,26 +331,12 @@ FContainerOptions
 ================
 */
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct FContainerOptions
 {
     pub AesKeys: HashMap<FGuid, FAesKey>,
-    pub bParseContainerHeader: bool,
+    pub ParseContainerHeader: Option<EEngineVersion>,
 }
-
-impl Default for FContainerOptions
-{
-
-fn default() -> Self
-{
-    Self
-    {
-        AesKeys: HashMap::new(),
-        bParseContainerHeader: true,
-    }
-}
-
-} // impl Default for ContainerOptions
 
 /*
 ================

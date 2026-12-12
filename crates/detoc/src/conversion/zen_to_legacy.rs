@@ -1087,7 +1087,8 @@ fn TestDebug() -> Result<()>
     let EngineVersion = EEngineVersion::UE5_4;
 
     let PakPath = "tests/UE5_4/ContainerExample";
-    let Env = FIoStoreEnvironment::Open(PakPath, &FContainerOptions::default())?;
+    let Options = FContainerOptions { ParseContainerHeader: Some(EngineVersion), ..Default::default() };
+    let Env = FIoStoreEnvironment::Open(PakPath, &Options)?;
 
     let PackageId = FPackageId::FromName("/Game/Blueprints/BP_CubeActor");
 

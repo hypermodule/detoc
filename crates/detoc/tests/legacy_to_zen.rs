@@ -20,7 +20,8 @@ fn TestZenToLegacyConversion(#[case] EngineVersion: EEngineVersion, #[case] Cont
 {
     let PackageFileVersion = EngineVersion.PackageFileVersion();
     let ContainerHeaderVersion = EngineVersion.ContainerHeaderVersion();
-    let Env = FIoStoreEnvironment::Open(ContainerDir, &FContainerOptions::default())
+    let Options = FContainerOptions { ParseContainerHeader: Some(EngineVersion), ..Default::default() };
+    let Env = FIoStoreEnvironment::Open(ContainerDir, &Options)
         .with_context(|| format!("Failed to open IoStore container directory {ContainerDir:?}"))?;
 
     let mut Seen = HashSet::new();

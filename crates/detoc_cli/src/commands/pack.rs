@@ -11,7 +11,7 @@ use detoc::container::{FEmptyPak, FIoStoreWriter};
 use detoc::common::{EIoChunkType, EEngineVersion, FIoChunkId};
 use detoc::conversion::{ConvertLegacyToZen, FConvertedZenPackage, FSerializedAssetBundle};
 use detoc::io::ECompressionMethod;
-use crate::common::{EngineVersionParser, MakeProgressBar, MakeSpinner, ParallelForEach, ReplaceExtension};
+use crate::common::{FVersionArg, MakeProgressBar, MakeSpinner, ParallelForEach, ReplaceExtension};
 
 #[derive(Debug, Args)]
 pub struct FPackArgs
@@ -20,14 +20,8 @@ pub struct FPackArgs
     #[arg(index = 1, value_name = "INPUT_DIR")]
     pub Input: PathBuf,
 
-    /// Target engine version
-    #[arg(
-        long = "version",
-        ignore_case = true,
-        required = true,
-        value_parser = EngineVersionParser()
-    )]
-    pub Version: EEngineVersion,
+    #[command(flatten)]
+    pub VersionArg: FVersionArg,
 
     /// Output .utoc file path (matching .ucas and .pak will be created next to it)
     #[arg(short = 'o', long = "output", default_value = "./DetocOutput.utoc")]
@@ -112,15 +106,14 @@ pub fn Run(Args: &FPackArgs) -> Result<()>
 
         Some(FIoStoreWriter::New(
             &Args.Output,
-            Args.Version.TocVersion(),
-            Args.Version.ContainerHeaderVersion(),
+            Args.VersionArg.Version,
             &MountPoint,
             Args.CompressionMethod.IntoMethod()
         )?)
     };
 
     let Progress = MakeProgressBar(Targets.len());
-    let SuccessCount = PackTargets(&Targets, Args.Version, Writer.as_ref(), !Args.bNoParallel, &Progress);
+    let SuccessCount = PackTargets(&Targets, Args.VersionArg.Version, Writer.as_ref(), !Args.bNoParallel, &Progress);
     Progress.finish_and_clear();
 
     let SuccessCount = SuccessCount?;

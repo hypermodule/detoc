@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use clap::Args;
 use clap::builder::{PossibleValuesParser, TypedValueParser, ValueParser};
 use detoc::common::EEngineVersion;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -6,6 +7,19 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use std::time::Duration;
 
 pub const ENGINE_VERSIONS: [&str; 9] = ["UE5_0", "UE5_1", "UE5_2", "UE5_3", "UE5_4", "UE5_5", "UE5_6", "UE5_7", "UE5_8"];
+
+#[derive(Args, Debug)]
+pub struct FVersionArg
+{
+    /// Unreal Engine version
+    #[arg(
+        long = "version",
+        ignore_case = true,
+        required = true,
+        value_parser = EngineVersionParser()
+    )]
+    pub Version: EEngineVersion,
+}
 
 pub fn EngineVersionParser() -> ValueParser
 {

@@ -7,7 +7,7 @@ use crate::io::{ECompressionMethod, FAesKey, FileWriter};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
 use crate::toc::{FIoOffsetAndLength, FIoStoreTocCompressedBlockEntry, FIoStoreTocEntryMeta};
 use crate::toc::{FIoStoreTocEntryMetaFlags, FIoStoreTocResource};
-use crate::common::{EIoChunkType, EIoContainerHeaderVersion, EIoStoreTocVersion};
+use crate::common::{EEngineVersion, EIoChunkType};
 use crate::common::{FIoChunkHash, FIoChunkId, FIoContainerId, FPackageId};
 
 /*
@@ -19,6 +19,7 @@ FIoStoreWriter
 pub struct FIoStoreWriter
 {
     TocPath: PathBuf,
+    EngineVersion: EEngineVersion,
     CompressionMethod: Option<ECompressionMethod>,
     State: Mutex<FWriterState>,
 }
@@ -28,8 +29,7 @@ impl FIoStoreWriter
 
 pub fn New<P: AsRef<Path>>(
     TocPath: P,
-    TocVersion: EIoStoreTocVersion,
-    ContainerHeaderVersion: EIoContainerHeaderVersion,
+    EngineVersion: EEngineVersion,
     MountPoint: &str,
     CompressionMethod: Option<ECompressionMethod>
 ) -> Result<Self>
@@ -43,12 +43,12 @@ pub fn New<P: AsRef<Path>>(
 
     let ContainerId = FIoContainerId::FromName(&Name);
     let CasAr = FileWriter::Create(TocPath.with_extension("ucas"))?;
-    let Toc = FIoStoreTocResource::New(TocVersion, ContainerId, MountPoint);
-    let ContainerHeader = FIoContainerHeader::New(ContainerHeaderVersion, ContainerId);
+    let Toc = FIoStoreTocResource::New(EngineVersion.TocVersion(), ContainerId, MountPoint);
+    let ContainerHeader = FIoContainerHeader::New(EngineVersion.ContainerHeaderVersion(), ContainerId);
 
     let State = Mutex::new(FWriterState { Cas: CasAr, Toc, ContainerHeader });
 
-    Ok(Self { TocPath, CompressionMethod, State })
+    Ok(Self { TocPath, EngineVersion, CompressionMethod, State })
 }
 
 pub fn WriteChunk(&self, ChunkId: FIoChunkId, Data: &[u8], Path: Option<&str>) -> Result<()>
@@ -82,7 +82,7 @@ pub fn Finalize(self) -> Result<()>
     State.Toc.ContainerId = ContainerId;
     State.ContainerHeader.ContainerId = ContainerId;
 
-    let ContainerHeaderBytes = State.ContainerHeader.ToBytes()?;
+    let ContainerHeaderBytes = State.ContainerHeader.ToBytes(self.EngineVersion)?;
     let ChunkId = FIoChunkId::FromContainerId(ContainerId);
     let HeaderChunk = self.CompressChunk(ChunkId, &ContainerHeaderBytes)?;
     State.WriteCompressedChunk(HeaderChunk, None)?;

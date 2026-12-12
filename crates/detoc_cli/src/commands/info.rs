@@ -6,17 +6,21 @@ use clap::Args;
 use detoc::common::FGuid;
 use detoc::io::FAesKey;
 use detoc::container::{FContainerOptions, FIoStoreContainer, FIoStoreEnvironment};
+use crate::common::FVersionArg;
 
 #[derive(Args, Debug)]
 pub struct FInfoArgs
 {
     #[arg(index = 1, value_name = "PATH")]
     pub Path: PathBuf,
+
+    #[command(flatten)]
+    pub VersionArg: FVersionArg,
 }
 
 pub fn Run(Args: &FInfoArgs, AesKeys: HashMap<FGuid, FAesKey>, Out: &mut impl Write) -> Result<()>
 {
-    let Options = FContainerOptions { AesKeys, bParseContainerHeader: true };
+    let Options = FContainerOptions { AesKeys, ParseContainerHeader: Some(Args.VersionArg.Version) };
     let bIsDirectory = Args.Path.is_dir();
 
     let Env = FIoStoreEnvironment::Open(&Args.Path, &Options)?;

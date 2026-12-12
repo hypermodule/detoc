@@ -2,7 +2,7 @@ use std::io::SeekFrom;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::{bail, Result};
 use crate::io::{FBinaryReader, FBinaryWriter};
-use crate::common::{EIoContainerHeaderVersion, EMappedNameType, FIoContainerId, FMappedName, FNameMap, FPackageId, FSHAHash};
+use crate::common::{EEngineVersion, EIoContainerHeaderVersion, EMappedNameType, FIoContainerId, FMappedName, FNameMap, FPackageId, FShaderMapHash};
 
 /*
 ================
@@ -42,16 +42,16 @@ pub fn New(Version: EIoContainerHeaderVersion, ContainerId: FIoContainerId) -> S
     }
 }
 
-pub fn FromBytes(Bytes: &[u8]) -> Result<Self>
+pub fn FromBytes(Bytes: &[u8], EngineVersion: EEngineVersion) -> Result<Self>
 {
     let mut Reader = FBinaryReader::New(Bytes);
-    Self::Read(&mut Reader)
+    Self::Read(&mut Reader, EngineVersion)
 }
 
-pub fn ToBytes(&self) -> Result<Vec<u8>>
+pub fn ToBytes(&self, EngineVersion: EEngineVersion) -> Result<Vec<u8>>
 {
     let mut Writer = FBinaryWriter::New();
-    self.Write(&mut Writer)?;
+    self.Write(&mut Writer, EngineVersion)?;
     Ok(Writer.IntoBytes())
 }
 
@@ -109,7 +109,7 @@ pub fn AddPackageRedirect(&mut self, SourcePackageName: &str, RedirectPackageId:
     self.PackageRedirectLookup.insert(SourcePackageId, RedirectPackageId);
 }
 
-pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, EngineVersion: EEngineVersion) -> Result<Self>
 {
     let Signature = Ar.ReadU32()?;
     if Signature != Self::MAGIC
@@ -127,7 +127,7 @@ pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
 
     let mut Header = Self::New(Version, ContainerId);
 
-    Header.Packages = FStoreEntries::Read(Ar, Version)?;
+    Header.Packages = FStoreEntries::Read(Ar, Version, EngineVersion)?;
 
     if Version >= EIoContainerHeaderVersion::OptionalSegmentPackages
     {
@@ -177,7 +177,7 @@ pub fn Read(Ar: &mut FBinaryReader) -> Result<Self>
     Ok(Header)
 }
 
-pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
+pub fn Write(&self, Ar: &mut FBinaryWriter, EngineVersion: EEngineVersion) -> Result<()>
 {
     Ar.WriteU32(Self::MAGIC)?;
     self.Version.Write(Ar)?;
@@ -189,7 +189,7 @@ pub fn Write(&self, Ar: &mut FBinaryWriter) -> Result<()>
         Ar.WriteU32(PackageCount)?;
     }
 
-    self.Packages.Write(Ar, self.Version)?;
+    self.Packages.Write(Ar, self.Version, EngineVersion)?;
 
     if self.Version >= EIoContainerHeaderVersion::OptionalSegmentPackages
     {
@@ -271,7 +271,7 @@ pub fn PackageCount(&self) -> usize
     self.0.len()
 }
 
-pub fn Read(Ar: &mut FBinaryReader, Version: EIoContainerHeaderVersion) -> Result<Self>
+pub fn Read(Ar: &mut FBinaryReader, Version: EIoContainerHeaderVersion, EngineVersion: EEngineVersion) -> Result<Self>
 {
     let PackageIds = Ar.ReadTArray(FPackageId::Read)?;
 
@@ -292,7 +292,7 @@ pub fn Read(Ar: &mut FBinaryReader, Version: EIoContainerHeaderVersion) -> Resul
         }
 
         let ImportedPackages = EntriesAr.ReadCArrayView(FPackageId::Read)?;
-        let ShaderMapHashes = EntriesAr.ReadCArrayView(FSHAHash::Read)?;
+        let ShaderMapHashes = EntriesAr.ReadCArrayView(|Reader| FShaderMapHash::Read(Reader, EngineVersion))?;
 
         let Entry = FFilePackageStoreEntry
         {
@@ -311,7 +311,8 @@ pub fn Read(Ar: &mut FBinaryReader, Version: EIoContainerHeaderVersion) -> Resul
 pub fn Write(
     &self,
     Ar: &mut FBinaryWriter,
-    Version: EIoContainerHeaderVersion
+    Version: EIoContainerHeaderVersion,
+    EngineVersion: EEngineVersion,
 ) -> Result<()>
 {
     let Entries = &self.0;
@@ -347,7 +348,7 @@ pub fn Write(
         }
 
         EntriesAr.WriteCArrayView(&Entry.ImportedPackages, FPackageId::Write)?;
-        EntriesAr.WriteCArrayView(&Entry.ShaderMapHashes, FSHAHash::Write)?;
+        EntriesAr.WriteCArrayView(&Entry.ShaderMapHashes, |Hash, Writer| Hash.Write(Writer, EngineVersion))?;
     }
 
     Ar.WriteByteTArray(&EntriesAr.IntoBytes())?;
@@ -371,7 +372,7 @@ pub struct FFilePackageStoreEntry
     pub ExportBundleCount: i32,
 
     pub ImportedPackages: Vec<FPackageId>,
-    pub ShaderMapHashes: Vec<FSHAHash>,
+    pub ShaderMapHashes: Vec<FShaderMapHash>,
 }
 
 /*
@@ -584,19 +585,23 @@ use rstest::rstest;
 use super::*;
 
 #[rstest]
-#[case("tests/UE5_0/ContainerHeader_1.bin")]
-#[case("tests/UE5_2/ContainerHeader_1.bin")]
-#[case("tests/UE5_3/ContainerHeader_1.bin")]
-#[case("tests/UE5_4/ContainerHeader_1.bin")]
-#[case("tests/UE5_5/ContainerHeader_1.bin")]
-#[case("tests/UE5_6/ContainerHeader_1.bin")]
-#[case("tests/UE5_7/ContainerHeader_1.bin")]
-#[case("tests/UE5_8/ContainerHeader_1.bin")]
-fn TestContainerHeaderRoundTrip(#[case] ContainerHeaderPath: &str) -> Result<()>
+#[case(EEngineVersion::UE5_0, "tests/UE5_0/ContainerHeader_1.bin")]
+#[case(EEngineVersion::UE5_2, "tests/UE5_2/ContainerHeader_1.bin")]
+#[case(EEngineVersion::UE5_3, "tests/UE5_3/ContainerHeader_1.bin")]
+#[case(EEngineVersion::UE5_4, "tests/UE5_4/ContainerHeader_1.bin")]
+#[case(EEngineVersion::UE5_5, "tests/UE5_5/ContainerHeader_1.bin")]
+#[case(EEngineVersion::UE5_6, "tests/UE5_6/ContainerHeader_1.bin")]
+#[case(EEngineVersion::UE5_7, "tests/UE5_7/ContainerHeader_1.bin")]
+#[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerHeader_1.bin")]
+#[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerHeader_2.bin")]
+fn TestContainerHeaderRoundTrip(
+    #[case] EngineVersion: EEngineVersion,
+    #[case] ContainerHeaderPath: &str
+) -> Result<()>
 {
     let OriginalContainerHeaderBytes = fs::read(ContainerHeaderPath)?;
-    let Header = FIoContainerHeader::FromBytes(&OriginalContainerHeaderBytes)?;
-    let NewContainerHeaderBytes = Header.ToBytes()?;
+    let Header = FIoContainerHeader::FromBytes(&OriginalContainerHeaderBytes, EngineVersion)?;
+    let NewContainerHeaderBytes = Header.ToBytes(EngineVersion)?;
 
     assert_eq!(OriginalContainerHeaderBytes, NewContainerHeaderBytes);
 

@@ -3,6 +3,7 @@ use std::fmt::{Debug, Display, Formatter};
 use anyhow::{bail, Result, Context};
 use hex::ToHex;
 use crate::io::{FBinaryReader, FBinaryWriter};
+use crate::common::EEngineVersion;
 use crate::common::hashing::CityHashUtf16IgnoreAsciiCase;
 
 /*
@@ -108,6 +109,34 @@ fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
 }
 
 } // impl Debug for FSHAHash
+
+/*
+================
+FShaderMapHash
+================
+*/
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct FShaderMapHash([u8; 20]);
+
+impl FShaderMapHash
+{
+
+pub fn Read(Ar: &mut FBinaryReader, EngineVersion: EEngineVersion) -> Result<Self>
+{
+    let Size = EngineVersion.ShaderMapHashSize();
+    let mut Hash = [0u8; 20];
+    Hash[..Size].copy_from_slice(Ar.ReadByteSlice(Size)?);
+    Ok(Self(Hash))
+}
+
+pub fn Write(&self, Ar: &mut FBinaryWriter, EngineVersion: EEngineVersion) -> Result<()>
+{
+    let Size = EngineVersion.ShaderMapHashSize();
+    Ar.WriteBytes(&self.0[..Size])
+}
+
+} // impl FShaderMapHash
 
 /*
 ================

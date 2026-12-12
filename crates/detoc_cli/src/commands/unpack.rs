@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, ValueEnum};
 use fs_err as fs;
-use detoc::common::{EIoChunkType, EEngineVersion, FGuid, FIoChunkId, FPackageId};
+use detoc::common::{EIoChunkType, FGuid, FIoChunkId, FPackageId};
 use detoc::container::{FContainerOptions, FIoStoreEnvironment};
 use detoc::conversion::{ConvertPackageToLegacy, FSerializedAssetBundle, FZenPackageContext};
 use detoc::io::FAesKey;
-use crate::common::{EngineVersionParser, MakeProgressBar, MakeSpinner, ParallelForEach};
+use crate::common::{FVersionArg, MakeProgressBar, MakeSpinner, ParallelForEach};
 
 #[derive(Debug, Args)]
 pub struct FUnpackArgs
@@ -16,14 +16,8 @@ pub struct FUnpackArgs
     #[arg(index = 1, value_name = "PATH")]
     pub Input: PathBuf,
 
-    /// Engine version (required when extracting to legacy format)
-    #[arg(
-        long = "version",
-        ignore_case = true,
-        required_if_eq("Format", "legacy"),
-        value_parser = EngineVersionParser()
-    )]
-    pub Version: Option<EEngineVersion>,
+    #[command(flatten)]
+    pub VersionArg: FVersionArg,
 
     /// Output format
     #[arg(long = "format", value_enum, default_value_t = EUnpackFormat::Legacy)]
@@ -69,7 +63,8 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
         bail!("For legacy extraction, pass the path of Paks directory containing .utoc files (including global.utoc).");
     }
 
-    let Options = FContainerOptions { AesKeys, bParseContainerHeader: true };
+    let EngineVersion = Args.VersionArg.Version;
+    let Options = FContainerOptions { AesKeys, ParseContainerHeader: Some(EngineVersion) };
 
     let Spinner = MakeSpinner("Opening containers...");
     let EnvResult = FIoStoreEnvironment::Open(&Args.Input, &Options);
@@ -130,7 +125,6 @@ pub fn Run(Args: &FUnpackArgs, AesKeys: HashMap<FGuid, FAesKey>) -> Result<()>
         }
         EUnpackFormat::Legacy =>
         {
-            let EngineVersion = Args.Version.context("--version is required for legacy extraction")?;
             let TargetIds: Vec<FPackageId> = Targets.iter().map(|Target| Target.PackageId).collect();
 
             let Spinner = MakeSpinner("Reading package headers...");
