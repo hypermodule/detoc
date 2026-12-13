@@ -580,6 +580,7 @@ Tests
 #[cfg(test)]
 mod Tests
 {
+
 use std::fs;
 use rstest::rstest;
 use super::*;
@@ -594,10 +595,7 @@ use super::*;
 #[case(EEngineVersion::UE5_7, "tests/UE5_7/ContainerHeader_1.bin")]
 #[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerHeader_1.bin")]
 #[case(EEngineVersion::UE5_8, "tests/UE5_8/ContainerHeader_2.bin")]
-fn TestContainerHeaderRoundTrip(
-    #[case] EngineVersion: EEngineVersion,
-    #[case] ContainerHeaderPath: &str
-) -> Result<()>
+fn TestContainerHeaderRoundTrip(#[case] EngineVersion: EEngineVersion, #[case] ContainerHeaderPath: &str) -> Result<()>
 {
     let OriginalContainerHeaderBytes = fs::read(ContainerHeaderPath)?;
     let Header = FIoContainerHeader::FromBytes(&OriginalContainerHeaderBytes, EngineVersion)?;
