@@ -26,6 +26,34 @@ pub enum EEngineVersion
 impl EEngineVersion
 {
 
+pub const ALL: [EEngineVersion; 9] = [
+    EEngineVersion::UE5_0,
+    EEngineVersion::UE5_1,
+    EEngineVersion::UE5_2,
+    EEngineVersion::UE5_3,
+    EEngineVersion::UE5_4,
+    EEngineVersion::UE5_5,
+    EEngineVersion::UE5_6,
+    EEngineVersion::UE5_7,
+    EEngineVersion::UE5_8,
+];
+
+pub const fn ToString(self) -> &'static str
+{
+    match self
+    {
+        EEngineVersion::UE5_0 => "UE5_0",
+        EEngineVersion::UE5_1 => "UE5_1",
+        EEngineVersion::UE5_2 => "UE5_2",
+        EEngineVersion::UE5_3 => "UE5_3",
+        EEngineVersion::UE5_4 => "UE5_4",
+        EEngineVersion::UE5_5 => "UE5_5",
+        EEngineVersion::UE5_6 => "UE5_6",
+        EEngineVersion::UE5_7 => "UE5_7",
+        EEngineVersion::UE5_8 => "UE5_8",
+    }
+}
+
 pub fn TocVersion(self) -> EIoStoreTocVersion
 {
     use EEngineVersion::*;
@@ -111,6 +139,16 @@ pub fn ShaderMapHashSize(self) -> usize
 }
 
 } // impl EEngineVersion
+
+impl Display for EEngineVersion
+{
+
+fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
+{
+    f.write_str(self.ToString())
+}
+
+} // impl Display for EEngineVersion
 
 /*
 ================

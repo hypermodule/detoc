@@ -7,3 +7,4 @@ pub mod container;
 pub mod zen;
 pub mod legacy;
 pub mod conversion;
+pub mod pipeline;

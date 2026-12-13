@@ -17,6 +17,8 @@ bitflags.workspace = true
 rayon.workspace = true
 blake3.workspace = true
 sha1.workspace = true
+fs-err.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
 rstest = "0.28.0"

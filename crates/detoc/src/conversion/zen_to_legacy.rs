@@ -1,6 +1,9 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
+use std::path::Path;
 use anyhow::{bail, Context, Result, ensure};
+use fs_err as fs;
 use crate::common::{EIoChunkType, FPackageId, FPackageIndex};
 use crate::conversion::FZenPackageContext;
 use crate::io::FBinaryWriter;
@@ -568,6 +571,65 @@ pub struct FSerializedAssetBundle
     pub Uptnl: Option<Vec<u8>>,
     pub Mubulk: Option<Vec<u8>>,
 }
+
+impl FSerializedAssetBundle
+{
+
+pub fn ReadFromDisk(UassetPath: &Path) -> Result<Self>
+{
+    fn ReadOptionalFile(Path: &Path) -> Result<Option<Vec<u8>>>
+    {
+        match fs::read(Path)
+        {
+            Ok(Bytes) => Ok(Some(Bytes)),
+            Err(Error) if Error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(Error) => Err(Error.into()),
+        }
+    }
+
+    let Uasset = fs::read(UassetPath)?;
+    let Uexp = fs::read(UassetPath.with_extension("uexp"))?;
+    let Ubulk = ReadOptionalFile(&UassetPath.with_extension("ubulk"))?;
+    let Uptnl = ReadOptionalFile(&UassetPath.with_extension("uptnl"))?;
+    let Mubulk = ReadOptionalFile(&UassetPath.with_extension("m.ubulk"))?;
+
+    Ok(Self { Uasset, Uexp, Ubulk, Uptnl, Mubulk })
+}
+
+pub fn WriteToDisk(&self, UassetPath: &Path) -> Result<()>
+{
+    if let Some(Parent) = UassetPath.parent() && !Parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(Parent)?;
+    }
+
+    fs::write(UassetPath, &self.Uasset)?;
+
+    let UexpPath = UassetPath.with_extension("uexp");
+    fs::write(&UexpPath, &self.Uexp)?;
+
+    if let Some(Ubulk) = &self.Ubulk
+    {
+        let UbulkPath = UassetPath.with_extension("ubulk");
+        fs::write(&UbulkPath, Ubulk)?;
+    }
+
+    if let Some(Uptnl) = &self.Uptnl
+    {
+        let UptnlPath = UassetPath.with_extension("uptnl");
+        fs::write(&UptnlPath, Uptnl)?;
+    }
+
+    if let Some(Mubulk) = &self.Mubulk
+    {
+        let MubulkPath = UassetPath.with_extension("m.ubulk");
+        fs::write(&MubulkPath, Mubulk)?;
+    }
+
+    Ok(())
+}
+
+} // impl FSerializedAssetBundle
 
 /*
 ================

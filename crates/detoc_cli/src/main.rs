@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::io::{self, BufWriter, Write};
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use detoc::io::FAesKey;
+use detoc::io::{FAesKey, ParseAesKeyEntry};
 use detoc::common::FGuid;
 
 #[derive(Parser, Debug)]
@@ -103,12 +103,7 @@ pub struct FAesKeyArg
 
 fn ParseAesKey(Value: &str) -> Result<FAesKeyArg>
 {
-    let (Guid, Key) = match Value.split_once('=')
-    {
-        Some((GuidStr, KeyStr)) => (FGuid::FromString(GuidStr)?, FAesKey::FromHexString(KeyStr)?),
-        None => (FGuid::default(), FAesKey::FromHexString(Value)?),
-    };
-
+    let (Guid, Key) = ParseAesKeyEntry(Value)?;
     Ok(FAesKeyArg { Guid, Key })
 }
 

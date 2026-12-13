@@ -1,6 +1,7 @@
 use aes::Aes256Dec;
 use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use anyhow::{Result, anyhow};
+use crate::common::FGuid;
 
 #[derive(Debug, Clone)]
 pub struct FAesKey(Aes256Dec);
@@ -34,3 +35,12 @@ pub fn Decrypt(&self, Buffer: &mut [u8])
 }
 
 } // impl FAesKey
+
+pub fn ParseAesKeyEntry(Value: &str) -> Result<(FGuid, FAesKey)>
+{
+    match Value.split_once('=')
+    {
+        Some((GuidStr, KeyStr)) => Ok((FGuid::FromString(GuidStr)?, FAesKey::FromHexString(KeyStr)?)),
+        None => Ok((FGuid::default(), FAesKey::FromHexString(Value)?)),
+    }
+}

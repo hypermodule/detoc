@@ -1,21 +1,18 @@
-use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::Path;
 use anyhow::Result;
 
-pub struct FileWriter
+pub struct FileWriter<W: Write>
 {
-    Stream: BufWriter<File>,
+    Stream: BufWriter<W>,
     Position: u64,
 }
 
-impl FileWriter
+impl<W: Write> FileWriter<W>
 {
 
-pub fn Create(Path: impl AsRef<Path>) -> Result<Self>
+pub fn FromWriter(Writer: W) -> Self
 {
-    let File = File::create(Path)?;
-    Ok(Self { Stream: BufWriter::new(File), Position: 0 })
+    Self { Stream: BufWriter::new(Writer), Position: 0 }
 }
 
 pub fn Position(&self) -> u64
@@ -30,10 +27,9 @@ pub fn WriteBytes(&mut self, Bytes: &[u8]) -> Result<()>
     Ok(())
 }
 
-pub fn Flush(&mut self) -> Result<()>
+pub fn IntoInner(self) -> Result<W>
 {
-    self.Stream.flush()?;
-    Ok(())
+    Ok(self.Stream.into_inner().map_err(|Error| Error.into_error())?)
 }
 
-} // impl FileWriter
+} // impl FileWriter<W>

@@ -13,9 +13,4 @@ detoc.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 hex.workspace = true
-rayon.workspace = true
 indicatif.workspace = true
-fs-err.workspace = true
-
-[dev-dependencies]
-rstest = "0.28.0"
