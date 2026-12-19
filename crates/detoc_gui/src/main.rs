@@ -14,6 +14,7 @@ use egui::{Theme, ViewportBuilder};
 fn main() -> Result {
     let native_options = NativeOptions {
         viewport: ViewportBuilder::default()
+            .with_title(concat!("detoc v", env!("CARGO_PKG_VERSION")))
             .with_inner_size([1080.0, 680.0])
             .with_min_inner_size([720.0, 480.0]),
         ..Default::default()
