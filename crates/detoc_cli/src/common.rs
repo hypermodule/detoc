@@ -71,15 +71,6 @@ pub fn Finish(&self)
     }
 }
 
-fn SetBar(&self, NewBar: ProgressBar)
-{
-    let mut Guard = self.Current.lock().unwrap();
-    if let Some(OldBar) = Guard.replace(NewBar)
-    {
-        OldBar.finish_and_clear();
-    }
-}
-
 } // impl FCliProgressObserver
 
 impl Drop for FCliProgressObserver
@@ -97,12 +88,20 @@ impl IProgressObserver for FCliProgressObserver
 
 fn OnStage(&self, Stage: EOperationStage)
 {
-    match Stage
+    let mut Guard = self.Current.lock().unwrap();
+    if let Some(OldBar) = Guard.take()
     {
-        EOperationStage::ReadingPackageHeaders => self.SetBar(MakeSpinner("Reading package headers...")),
-        EOperationStage::Packing { Total } | EOperationStage::Unpacking { Total } => self.SetBar(MakeProgressBar(Total)),
-        EOperationStage::FinalizingContainer => self.SetBar(MakeSpinner("Finalizing container...")),
+        OldBar.finish_and_clear();
     }
+
+    let NewBar = match Stage
+    {
+        EOperationStage::ReadingPackageHeaders => MakeSpinner("Reading package headers..."),
+        EOperationStage::Packing { Total } | EOperationStage::Unpacking { Total } => MakeProgressBar(Total),
+        EOperationStage::FinalizingContainer => MakeSpinner("Finalizing container..."),
+    };
+
+    *Guard = Some(NewBar);
 }
 
 fn OnItemCompleted(&self)
