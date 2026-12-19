@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 use anyhow::{Result, Context};
 use blake3::Hasher as Blake3;
-use crate::io::{FAesKey, FBinaryReader, FBinaryWriter, ECompressionMethod};
+use crate::io::{EAesKeyError, FAesKey, FBinaryReader, FBinaryWriter, ECompressionMethod};
 use crate::toc::{FIoStoreTocCompressedBlockEntry, FIoDirectoryIndexResource, FIoOffsetAndLength};
 use crate::toc::{FIoStoreTocEntryMeta, FIoStoreTocHeader, EIoContainerFlags};
 use crate::common::{EIoStoreTocVersion, FGuid, FIoChunkHash, FIoChunkId, FIoContainerId, FSHAHash};
@@ -214,19 +214,27 @@ pub fn Read(Ar: &mut FBinaryReader, AesKeys: &HashMap<FGuid, FAesKey>) -> Result
         }
     }
 
-    let DirectoryIndex = FIoDirectoryIndexResource::FromBytes(&DirectoryIndexBytes).with_context(|| {
-        if Header.ContainerFlags.contains(EIoContainerFlags::Encrypted) && EncryptionKey.is_none()
-        {
-            format!(
-                "Failed to parse directory index (missing AES key for GUID {})",
-                Header.EncryptionKeyGuid
-            )
-        }
-        else
-        {
-            "Failed to parse directory index".to_string()
-        }
-    })?;
+    let DirectoryIndex = FIoDirectoryIndexResource::FromBytes(&DirectoryIndexBytes)
+        .map_err(|Error| {
+            if Header.ContainerFlags.contains(EIoContainerFlags::Encrypted)
+            {
+                let KeyError = if EncryptionKey.is_none()
+                {
+                    EAesKeyError::Missing { Guid: Header.EncryptionKeyGuid }
+                }
+                else
+                {
+                    EAesKeyError::Invalid { Guid: Header.EncryptionKeyGuid }
+                };
+
+                Error.context(KeyError)
+            }
+            else
+            {
+                Error
+            }
+        })
+        .context("Failed to parse directory index")?;
 
     let ChunkMetas = Ar.ReadArray(Header.TocEntryCount as usize, |R| {
         FIoStoreTocEntryMeta::Read(R, Header.Version)

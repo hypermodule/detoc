@@ -9,7 +9,7 @@ mod staged_file;
 pub use binary_reader::FBinaryReader;
 pub use binary_writer::FBinaryWriter;
 pub use compression::ECompressionMethod;
-pub use decryption::{FAesKey, ParseAesKeyEntry};
+pub use decryption::{EAesKeyError, FAesKey, ParseAesKeyEntry};
 pub use file_reader::FileReader;
 pub use file_writer::FileWriter;
 pub use staged_file::FStagedFile;

@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use anyhow::{Context, Result};
+use rayon::prelude::*;
 use crate::io::{FAesKey, FBinaryReader};
 use crate::toc::{FCasReader, FIoStoreTocResource, TocEntryIndex};
 use crate::container::{FFilePackageStoreEntry, FIoContainerHeader};
@@ -42,7 +43,7 @@ pub fn Open<P: AsRef<Path>>(Path: P, Options: &FContainerOptions) -> Result<Self
 
 fn OpenDirectory(Dir: &Path, Options: &FContainerOptions) -> Result<Self>
 {
-    let mut Containers = Vec::new();
+    let mut UtocPaths = Vec::new();
 
     for Entry in fs::read_dir(Dir)?
     {
@@ -50,10 +51,14 @@ fn OpenDirectory(Dir: &Path, Options: &FContainerOptions) -> Result<Self>
 
         if EntryPath.extension() == Some(OsStr::new("utoc"))
         {
-            let Container = FIoStoreContainer::Open(&EntryPath, Options)?;
-            Containers.push(Container);
+            UtocPaths.push(EntryPath);
         }
     }
+
+    let mut Containers: Vec<FIoStoreContainer> = UtocPaths
+        .par_iter()
+        .map(|EntryPath| FIoStoreContainer::Open(EntryPath, Options))
+        .collect::<Result<Vec<_>>>()?;
 
     // Highest priority first
     Containers.sort_by(|A, B| ContainerPriority(&A.Name).cmp(&ContainerPriority(&B.Name)).reverse());

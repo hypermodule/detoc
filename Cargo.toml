@@ -3,12 +3,19 @@ resolver = "2"
 members = [
     "crates/detoc",
     "crates/detoc_cli",
+    "crates/detoc_gui",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+
+[profile.release]
+strip = "symbols"
+lto = true
+codegen-units = 1
+panic = "abort"
 
 [workspace.dependencies]
 detoc = { path = "crates/detoc" }
@@ -28,3 +35,16 @@ indicatif = "0.18.6"
 sha1 = "0.11.0"
 fs-err = "3.3.2"
 tempfile = "3.27.0"
+egui = "0.38.0"
+png = "0.18.1"
+rfd = "0.18.0"
+toml_edit = "0.25.22"
+eframe = { version = "0.38.0", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "wayland",
+    "x11",
+    "clipboard",
+    "accesskit",
+    "system_fonts"
+] }

@@ -1,3 +1,4 @@
+use std::fmt::{Display, Formatter};
 use aes::Aes256Dec;
 use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use anyhow::{Result, anyhow};
@@ -44,3 +45,26 @@ pub fn ParseAesKeyEntry(Value: &str) -> Result<(FGuid, FAesKey)>
         None => Ok((FGuid::default(), FAesKey::FromHexString(Value)?)),
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EAesKeyError
+{
+    Missing { Guid: FGuid },
+    Invalid { Guid: FGuid },
+}
+
+impl Display for EAesKeyError
+{
+
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
+    {
+        match self
+        {
+            Self::Missing { Guid } => write!(f, "Missing AES key for GUID {Guid}"),
+            Self::Invalid { Guid } => write!(f, "Invalid AES key for GUID {Guid}"),
+        }
+    }
+
+} // impl Display for EAesKeyError
+
+impl std::error::Error for EAesKeyError {}
