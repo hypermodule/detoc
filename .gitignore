@@ -20,3 +20,6 @@ rustc-ice-*.txt
 .idea/
 
 tmp/
+
+# Generated for binary releases by cargo-about
+/THIRD-PARTY-LICENSES.txt
