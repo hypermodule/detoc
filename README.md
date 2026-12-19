@@ -24,6 +24,8 @@ If you run into a bug in detoc, please report it on the [detoc issue tracker](ht
 
 ## CLI usage
 
+Run `detoc --help` to see the available commands and options. The two common workflows are:
+
 ### Unpacking
 
 ```console
