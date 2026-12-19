@@ -62,8 +62,8 @@ pub fn ReadAt(&self, Offset: u64, Buffer: &mut [u8]) -> Result<()>
                     Buffer = &mut Buffer[BytesRead..];
                     Offset += BytesRead as u64;
                 }
-                Err(ref Err) if Err.kind() == ErrorKind::Interrupted => {}
-                Err(Err) => return Err(Err.into()),
+                Err(Error) if Error.kind() == ErrorKind::Interrupted => {}
+                Err(Error) => return Err(Error.into()),
             }
         }
     }
