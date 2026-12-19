@@ -18,3 +18,8 @@ rustc-ice-*.txt
 
 # RustRover
 .idea/
+
+tmp/
+
+# Generated for binary releases by cargo-about
+/THIRD-PARTY-LICENSES.txt

@@ -1,0 +1,26 @@
+[package]
+name = "detoc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+flate2.workspace = true
+oodle_loader.workspace = true
+zstd.workspace = true
+lz4_flex.workspace = true
+aes.workspace = true
+hex.workspace = true
+cityhasher.workspace = true
+bitflags.workspace = true
+rayon.workspace = true
+blake3.workspace = true
+sha1.workspace = true
+fs-err.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+rstest = "0.28.0"
+pretty_assertions = "1.4.1"

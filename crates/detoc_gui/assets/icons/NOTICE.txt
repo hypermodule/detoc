@@ -1,0 +1,38 @@
+Third-Party Icons — Eclipse Platform Images
+
+The PNG and SVG icon files in this directory (and the PNG icons embedded in the
+detoc_gui binary) are from the Eclipse Platform Images project:
+  https://github.com/eclipse-platform/eclipse.platform.images
+  (commit 7f87b19feb996d034956c58605409007af121b87)
+
+Copyright notices from upstream (org.eclipse.images/eclipse-svg/COPYRIGHT.txt):
+
+  (c) Copyright 2013 l33t labs LLC and others.
+  Contributors:
+    l33t labs LLC and others - initial contribution
+    Lars Vogel <Lars.Vogel@gmail.com> - Bug 385003
+    Eclipse Platform contributors
+
+License:
+  These icons are made available under the terms of the Eclipse Public License 2.0
+  (SPDX-License-Identifier: EPL-2.0), a full copy of which is included in
+  LICENSE-EPL-2.0.txt and available at https://www.eclipse.org/legal/epl-2.0/.
+
+Source Code Availability (EPL-2.0 Section 3.1):
+  The preferred source form (SVG files) for all icons used by detoc_gui is
+  included alongside them in the svg/ subdirectory under the Eclipse Public
+  License 2.0, and is also available from the upstream repository above under
+  org.eclipse.images/eclipse-svg/. Nothing in detoc's MIT license limits or
+  alters your rights to these icons under the EPL-2.0.
+
+Included icons and upstream paths (under org.eclipse.images/eclipse-svg/):
+  cf_src_obj@2x.png        <- org.eclipse.jdt.ui/icons/full/obj16/cf_src_obj.svg
+  fatalerror_obj@2x.png    <- org.eclipse.ltk.ui/refactoring/icons/full/obj16/fatalerror_obj.svg
+  file_obj@2x.png          <- org.eclipse.jdt.ui/icons/full/obj16/file_obj.svg
+  filter_ps@2x.png         <- org.eclipse.debug.ui/icons/full/elcl16/filter_ps.svg
+  fldr_obj@2x.png          <- org.eclipse.e4.ui.workbench.swt/icons/full/obj16/fldr_obj.svg
+  folder@2x.png            <- org.eclipse.ui.ide/icons/full/obj16/folder.svg
+  passed@2x.png            <- org.eclipse.m2e.core.ui/icons/passed.svg
+  start@2x.png             <- org.eclipse.e4.tools.bundle.spy/icons/start.svg
+  stdout@2x.png            <- org.eclipse.m2e.core.ui/icons/stdout.svg
+  owned_monitor_obj@2x.png <- org.eclipse.jdt.debug.ui/icons/full/obj16/owned_monitor_obj.svg

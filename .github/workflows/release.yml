@@ -1,0 +1,159 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve and verify version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          version="v${cargo_version}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${version}"
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - uses: taiki-e/install-action@cargo-about
+
+      - name: Generate THIRD-PARTY-LICENSES.txt
+        run: cargo about generate --locked --fail -o THIRD-PARTY-LICENSES.txt about.hbs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: third-party-licenses
+          path: THIRD-PARTY-LICENSES.txt
+          retention-days: 1
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party-licenses
+          path: .
+
+      - name: Build release binaries
+        run: cargo build --release --locked --target ${{ matrix.target }} -p detoc_cli -p detoc_gui
+
+      - name: Package archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          ARCHIVE_NAME: detoc-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p "dist/${ARCHIVE_NAME}"
+          cp "target/${TARGET}/release/detoc" "dist/${ARCHIVE_NAME}/"
+          cp "target/${TARGET}/release/detoc_gui" "dist/${ARCHIVE_NAME}/"
+          cp LICENSE.txt THIRD-PARTY-LICENSES.txt "dist/${ARCHIVE_NAME}/"
+          (cd dist && zip -r "${ARCHIVE_NAME}.zip" "${ARCHIVE_NAME}")
+
+      - name: Package archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARCHIVE_NAME: detoc-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $stage = "dist/$env:ARCHIVE_NAME"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target/$env:TARGET/release/detoc.exe" "$stage/"
+          Copy-Item "target/$env:TARGET/release/detoc_gui.exe" "$stage/"
+          Copy-Item "LICENSE.txt", "THIRD-PARTY-LICENSES.txt" "$stage/"
+          Compress-Archive -Path $stage -DestinationPath "dist/$env:ARCHIVE_NAME.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: detoc-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+          path: dist/detoc-${{ needs.prepare.outputs.version }}-${{ matrix.target }}.zip
+          retention-days: 7
+
+  release:
+    name: Create Draft Release
+    needs: [prepare, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: detoc-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          args=(
+            --repo "${GITHUB_REPOSITORY}"
+            --draft
+            --title "detoc ${TAG}"
+            --generate-notes
+          )
+          if [[ "${TAG}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${TAG}" dist/*.zip dist/SHA256SUMS.txt "${args[@]}"

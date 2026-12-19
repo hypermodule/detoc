@@ -1,0 +1,17 @@
+[package]
+name = "detoc_cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "detoc"
+path = "src/main.rs"
+
+[dependencies]
+detoc.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+hex.workspace = true
+indicatif.workspace = true

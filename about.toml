@@ -1,0 +1,38 @@
+# Configuration for cargo-about (https://github.com/EmbarkStudios/cargo-about).
+#
+# Generate third-party license notices for binary releases:
+#   cargo about generate --locked --fail -o THIRD-PARTY-LICENSES.txt about.hbs
+#
+# Release archives should include:
+#   - LICENSE.txt
+#   - THIRD-PARTY-LICENSES.txt
+
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0", # Root certificates (webpki-roots)
+    "OFL-1.1",             # Noto Emoji font (epaint_default_fonts)
+    "Ubuntu-font-1.0",     # Ubuntu font (epaint_default_fonts)
+    "CC0-1.0",
+    "Unlicense",
+    "0BSD",
+    "MIT-0",
+]
+
+# Workspace crates have publish = false; detoc's own license is in LICENSE.txt
+# and detoc_gui's bundled Eclipse icons are included directly in about.hbs.
+private = { ignore = true }
+
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+workarounds = [
+    "ring",
+    "rustls",
+]
