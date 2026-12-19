@@ -2,11 +2,12 @@
 
 A tool for packing/unpacking UE5 IoStore containers (.utoc + .ucas files). It supports:
 
-* Extracting assets from IoStore containers into legacy format (.uasset + .uexp), e.g. for editing with UAssetGUI.
+* Extracting assets from IoStore containers into legacy format (.uasset + .uexp), e.g. for editing with
+  [UAssetGUI](https://github.com/atenfyr/UAssetGUI).
 
 * Packing legacy assets into IoStore containers.
 
-## Credit
+## Acknowledgements
 
 detoc is a fork and rewrite of [retoc](https://github.com/trumank/retoc). If it proves helpful to you,
 please direct your appreciation to the authors of retoc (trumank and Archengius), as they did all the hard work!
